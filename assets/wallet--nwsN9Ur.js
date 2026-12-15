@@ -1,1 +1,0 @@
-import{jt as e}from"./index-CSbv5jfM.js";async function t(){if(window.ethereum){let[e]=await window.ethereum.request({method:`eth_requestAccounts`});return e}throw Error(`No wallet found. Install MetaMask to connect one.`)}var n=e(({app:e})=>{e.config.globalProperties.$connectWallet=t});export{t as connectWallet,n as default};

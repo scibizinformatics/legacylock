@@ -1,1 +1,0 @@
-import{i as e,n as t,r as n}from"./QTabs-dGDMmXMn.js";import{nn as r}from"./index-CSbv5jfM.js";var i=r({name:`QTab`,props:e,emits:n,setup(e,{slots:n,emit:r}){let{renderTab:i}=t(e,n,r);return()=>i(`div`)}});export{i as t};
