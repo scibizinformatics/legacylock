@@ -1,0 +1,1 @@
+import{Wt as e,hn as t}from"./index-CSbv5jfM.js";var n=`legacylock3:theme`,r=()=>{try{return localStorage.getItem(n)}catch{return null}},i=()=>e.set(r()!==`light`);function a(){return{isDark:t(()=>e.isActive),toggle:()=>{let t=!e.isActive;e.set(t);try{localStorage.setItem(n,t?`dark`:`light`)}catch{}}}}export{a as n,i as t};
