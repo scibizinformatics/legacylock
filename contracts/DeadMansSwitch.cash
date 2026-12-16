@@ -1,0 +1,62 @@
+pragma cashscript ^0.11.0;
+
+/*
+ * Dead Man's Switch (UNAUDITED, NOT YET COMPILED OR TESTED ON CHIPNET)
+ *
+ * `period` is a BIP68 relative time-lock value passed straight to OP_CHECKSEQUENCEVERIFY
+ * (via this.age; CashScript 0.11 replaced tx.age with this.age). The backend encodes it as (1 << 22) | ceil(seconds / 512), i.e. time-based,
+ * max 65535 * 512 s (~388 days). The age counts from the confirmation of the contract UTXO,
+ * so any transaction that spends the contract back to itself (checkIn / claim change)
+ * resets the waiting period.
+ *
+ * Only ONE contract UTXO is supported: every function requires the contract input at index 0.
+ */
+contract DeadMansSwitch(
+    bytes20 ownerPkh,
+    bytes20 beneficiaryPkh,
+    bytes20 recoveryPkh,   // equals ownerPkh when the owner configures no separate recovery address
+    int period,
+    int amount,
+    int minerFee
+) {
+    // Owner proves liveness: the coin is re-created at the same address, which resets its age.
+    function checkIn(pubkey ownerPk, sig ownerSig) {
+        require(this.activeInputIndex == 0);
+        require(hash160(ownerPk) == ownerPkh);
+        require(checkSig(ownerSig, ownerPk));
+        require(tx.outputs[0].lockingBytecode == tx.inputs[0].lockingBytecode);
+        require(tx.outputs[0].value >= tx.inputs[0].value - minerFee);
+    }
+
+    // Anyone may broadcast; the outputs are fully fixed by the covenant.
+    function claim() {
+        require(this.activeInputIndex == 0);
+        require(this.age >= period);
+        require(tx.inputs[0].value >= amount + minerFee + 546);
+        require(tx.outputs.length == 2);
+        require(tx.outputs[0].lockingBytecode == new LockingBytecodeP2PKH(beneficiaryPkh));
+        require(tx.outputs[0].value == amount);
+        require(tx.outputs[1].lockingBytecode == tx.inputs[0].lockingBytecode);
+        require(tx.outputs[1].value == tx.inputs[0].value - amount - minerFee);
+    }
+
+    // Final sweep when the balance is too small to pay `amount` and still return dust-safe change.
+    function claimAll() {
+        require(this.activeInputIndex == 0);
+        require(this.age >= period);
+        require(tx.inputs[0].value < amount + minerFee + 546);
+        require(tx.outputs.length == 1);
+        require(tx.outputs[0].lockingBytecode == new LockingBytecodeP2PKH(beneficiaryPkh));
+        require(tx.outputs[0].value >= tx.inputs[0].value - minerFee);
+    }
+
+    // Owner-authorised withdrawal, forced to the recovery address (design option "b").
+    function recover(pubkey ownerPk, sig ownerSig) {
+        require(this.activeInputIndex == 0);
+        require(hash160(ownerPk) == ownerPkh);
+        require(checkSig(ownerSig, ownerPk));
+        require(tx.outputs.length == 1);
+        require(tx.outputs[0].lockingBytecode == new LockingBytecodeP2PKH(recoveryPkh));
+        require(tx.outputs[0].value >= tx.inputs[0].value - minerFee);
+    }
+}

@@ -1,0 +1,21 @@
+{
+  "_WARNING": "PLACEHOLDER ARTIFACT FOR PLUMBING TESTS ONLY. Bytecode is NOT the Dead Man's Switch script. Real artifact comes from scripts/compile_contract.sh.",
+  "contractName": "DeadMansSwitch",
+  "constructorInputs": [
+    {"name": "ownerPkh", "type": "bytes20"},
+    {"name": "beneficiaryPkh", "type": "bytes20"},
+    {"name": "recoveryPkh", "type": "bytes20"},
+    {"name": "period", "type": "int"},
+    {"name": "amount", "type": "int"},
+    {"name": "minerFee", "type": "int"}
+  ],
+  "abi": [
+    {"name": "checkIn", "inputs": [{"name": "ownerPk", "type": "pubkey"}, {"name": "ownerSig", "type": "sig"}]},
+    {"name": "claim", "inputs": []},
+    {"name": "claimAll", "inputs": []},
+    {"name": "recover", "inputs": [{"name": "ownerPk", "type": "pubkey"}, {"name": "ownerSig", "type": "sig"}]}
+  ],
+  "bytecode": "OP_DROP OP_DROP OP_DROP OP_DROP OP_DROP OP_DROP OP_1",
+  "source": "placeholder",
+  "compiler": {"name": "placeholder", "version": "0"}
+}

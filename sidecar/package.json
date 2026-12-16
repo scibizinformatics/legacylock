@@ -1,0 +1,10 @@
+{
+  "name": "dms-sidecar",
+  "private": true,
+  "type": "module",
+  "description": "Build-time tools: compile the CashScript contract and cross-check the Python address derivation against the official SDK. Not used at runtime.",
+  "dependencies": {
+    "cashc": "^0.11.0",
+    "cashscript": "^0.11.0"
+  }
+}

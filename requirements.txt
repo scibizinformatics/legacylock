@@ -1,0 +1,10 @@
+Django>=5.1,<5.3
+djangorestframework>=3.15
+djangorestframework-simplejwt>=5.3
+django-cors-headers>=4.4
+psycopg2-binary>=2.9
+argon2-cffi>=23.1
+python-dotenv>=1.0
+gunicorn>=22.0
+# Optional: periodic monitoring via Celery (alternative: cron + `manage.py run_monitor`)
+celery[redis]>=5.4

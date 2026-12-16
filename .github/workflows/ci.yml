@@ -1,0 +1,29 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: {POSTGRES_USER: dms, POSTGRES_PASSWORD: dms, POSTGRES_DB: dms}
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U dms" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DJANGO_SECRET_KEY: ci-only-secret
+      POSTGRES_PASSWORD: dms
+      POSTGRES_HOST: localhost
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.txt
+      - name: Blockchain layer tests (no Django)
+        run: python -I -m unittest discover -s blockchain/tests -t .
+      - name: Migrations (generated if none are committed)
+        run: |
+          python manage.py makemigrations --check --dry-run || python manage.py makemigrations
+          python manage.py migrate
+      - name: API tests (simulated chain)
+        run: python manage.py test
