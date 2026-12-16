@@ -1,0 +1,8 @@
+@tailwind base;@tailwind components;@tailwind utilities;
+body{background:#05070f;color:#e6e9f5;font-family:'Plus Jakarta Sans',system-ui,sans-serif}
+.ll-card{background:linear-gradient(160deg,#101a3a,#0a1128);border:1px solid #18264f;border-radius:14px}
+.ll-card a:not(.q-btn){color:#60a5fa}
+.ll-grad{background:linear-gradient(90deg,#3b82f6,#8b5cf6)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+html{scroll-behavior:smooth}

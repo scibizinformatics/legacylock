@@ -1,0 +1,17 @@
+pragma cashscript ^0.14.0;
+
+// Phase 1 toolchain contract. Phase 5 replaces this with the full vault
+// (inactivity check-ins, multiple beneficiaries, output validation).
+contract TimeLockVault(pubkey owner, bytes20 beneficiaryPkh, int releaseTime) {
+    // The beneficiary can spend only after the locktime has passed.
+    function claim(pubkey beneficiaryPk, sig beneficiarySig) {
+        require(hash160(beneficiaryPk) == beneficiaryPkh);
+        require(checkSig(beneficiarySig, beneficiaryPk));
+        require(tx.time >= releaseTime);
+    }
+
+    // The owner can take the funds back.
+    function refund(sig ownerSig) {
+        require(checkSig(ownerSig, owner));
+    }
+}

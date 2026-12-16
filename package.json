@@ -1,0 +1,13 @@
+{
+  "name": "legacylock",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LegacyLock: blockchain-based conditional digital asset release system",
+  "scripts": {
+    "install:all": "npm --prefix frontend install && npm --prefix backend install && npm --prefix contracts install",
+    "dev:frontend": "npm --prefix frontend run dev -- --host",
+    "dev:backend": "npm --prefix backend run dev",
+    "contracts:compile": "npm --prefix contracts run compile",
+    "contracts:smoke": "npm --prefix contracts run smoke"
+  }
+}
