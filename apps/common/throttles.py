@@ -1,4 +1,4 @@
-from rest_framework.throttling import AnonRateThrottle
+from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 
 
 class ClaimThrottle(AnonRateThrottle):
@@ -7,3 +7,8 @@ class ClaimThrottle(AnonRateThrottle):
 
 class ClaimChallengeThrottle(AnonRateThrottle):
     scope = "claim_challenge"
+
+
+class ChainThrottle(UserRateThrottle):
+    """Endpoints that make the server query the blockchain node on every call."""
+    scope = "chain"

@@ -1,6 +1,7 @@
 from rest_framework import viewsets
 from rest_framework.response import Response
 
+from apps.common.throttles import ChainThrottle
 from apps.contracts.serializers import TransactionSerializer
 from blockchain.transaction_service import validate_txid
 
@@ -19,6 +20,11 @@ class TransactionViewSet(viewsets.ReadOnlyModelViewSet):
         if tx_type:
             qs = qs.filter(tx_type=tx_type)
         return qs
+
+    def get_throttles(self):
+        if self.action == "retrieve":  # live refresh hits the node
+            return [ChainThrottle()]
+        return super().get_throttles()
 
     def retrieve(self, request, *args, **kwargs):
         txid = validate_txid(kwargs["txid"])

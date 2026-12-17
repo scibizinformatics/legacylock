@@ -11,7 +11,7 @@ services:
     env_file: .env
     environment: {POSTGRES_HOST: db}
     depends_on: {db: {condition: service_healthy}}
-    ports: ["8000:8000"]
+    ports: ["127.0.0.1:8000:8000"]  # reach it through the TLS reverse proxy, not directly
     command: sh -c "python manage.py migrate && gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3"
   monitor:  # reconciles contracts and pending transactions from the chain every 60 s
     build: .

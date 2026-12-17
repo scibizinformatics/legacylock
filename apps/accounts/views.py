@@ -35,11 +35,18 @@ class LoginView(TokenObtainPairView):
 
 class LogoutView(APIView):
     def post(self, request):
+        bad = Response({"error": {"code": "invalid_token", "message": "Invalid refresh token."}},
+                       status=status.HTTP_400_BAD_REQUEST)
+        raw = request.data.get("refresh", "") if isinstance(request.data, dict) else ""
+        if not isinstance(raw, str):
+            return bad
         try:
-            RefreshToken(request.data.get("refresh", "")).blacklist()
+            token = RefreshToken(raw)
+            if str(token.get("user_id")) != str(request.user.pk):  # never revoke someone else's session
+                return bad
+            token.blacklist()
         except TokenError:
-            return Response({"error": {"code": "invalid_token", "message": "Invalid refresh token."}},
-                            status=status.HTTP_400_BAD_REQUEST)
+            return bad
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

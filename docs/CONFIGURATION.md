@@ -65,3 +65,14 @@ Setting variables in PowerShell for the current window: `$env:NAME = "value"`. I
    events are only produced when someone calls the API. Watch `monitor_lag_seconds` on `GET /api/health/`.
 5. Put the compiled artifact in place and make sure `python manage.py check` shows no warnings.
 6. Keep `BCH_NETWORK=chipnet` until the whole system (including the contract) has been reviewed and tested.
+
+
+## Security-related settings
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NUM_PROXIES` | `0` | Reverse proxies in front of Django. `0` ignores `X-Forwarded-For` so clients cannot spoof their IP to dodge rate limits. Use `1` behind one nginx/Caddy; otherwise every client shares one limit. |
+| `ADMIN_URL` | `admin/` | Path of the Django admin. Change it in production. |
+
+Rate limits (in `config/settings.py`): `anon` 60/min, `user` 300/min, `auth` 10/min, `claim` 10/hour,
+`claim_challenge` 30/hour, `chain` 120/min (endpoints that query the node). See `docs/SECURITY.md`.

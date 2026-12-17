@@ -40,6 +40,26 @@ def point_mul(k, pt):
     return result
 
 
+def is_valid_pubkey(pubkey_hex: str) -> bool:
+    """True only for a 33-byte compressed key whose x-coordinate lies on secp256k1.
+
+    A key that merely *looks* right (02/03 + 64 hex) but is not a curve point has no private key,
+    so a contract built from it could never be checked in to or recovered by its owner.
+    """
+    try:
+        raw = bytes.fromhex(pubkey_hex)
+    except (ValueError, TypeError):
+        return False
+    if len(raw) != 33 or raw[0] not in (2, 3):
+        return False
+    x = int.from_bytes(raw[1:], "big")
+    if x >= P:
+        return False
+    rhs = (pow(x, 3, P) + 7) % P
+    y = pow(rhs, (P + 1) // 4, P)  # P % 4 == 3, so this is a square root when one exists
+    return (y * y) % P == rhs
+
+
 def serialize_pubkey(pt, compressed=True) -> bytes:
     x, y = pt
     if compressed:

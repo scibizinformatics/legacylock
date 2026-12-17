@@ -4,7 +4,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from apps.claims import services as claim_services
-from apps.common.throttles import ClaimChallengeThrottle, ClaimThrottle
+from apps.common.throttles import ChainThrottle, ClaimChallengeThrottle, ClaimThrottle
 from apps.notifications.models import SystemEvent
 from apps.notifications.serializers import EventSerializer
 from apps.recovery import services as recovery_services
@@ -40,7 +40,7 @@ class ContractViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets
         contract = services.instantiate_contract(switch)
         return Response(ContractSerializer(contract).data, status=status.HTTP_201_CREATED)
 
-    @action(detail=True, methods=["get"], url_path="status")
+    @action(detail=True, methods=["get"], url_path="status", throttle_classes=[ChainThrottle])
     def contract_status(self, request, pk=None):
         contract = self.get_object()
         stale = False
@@ -51,14 +51,14 @@ class ContractViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets
             stale = True
         return Response({**ContractSerializer(contract).data, "stale": stale})
 
-    @action(detail=True, methods=["post"], url_path="funding")
+    @action(detail=True, methods=["post"], url_path="funding", throttle_classes=[ChainThrottle])
     def funding(self, request, pk=None):
         ser = FundingSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         tx = services.register_funding(self.get_object(), ser.validated_data["txid"], request.user)
         return Response(TransactionSerializer(tx).data, status=status.HTTP_201_CREATED)
 
-    @action(detail=True, methods=["get"], url_path="balance")
+    @action(detail=True, methods=["get"], url_path="balance", throttle_classes=[ChainThrottle])
     def balance(self, request, pk=None):
         return Response(services.get_balance(self.get_object()))
 

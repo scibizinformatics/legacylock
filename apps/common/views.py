@@ -20,7 +20,7 @@ class RootView(APIView):
             "name": "Dead Man's Switch API",
             "network": settings.BCH_NETWORK if hasattr(settings, "BCH_NETWORK") else None,
             "health": request.build_absolute_uri("/api/health/"),
-            "admin": request.build_absolute_uri("/admin/"),
+            "admin": request.build_absolute_uri("/" + settings.ADMIN_URL),
             "docs": "See docs/API.md in the repository for the endpoint reference.",
         })
 

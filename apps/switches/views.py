@@ -5,6 +5,7 @@ from rest_framework.response import Response
 from apps.checkins import services as checkin_services
 from apps.checkins.models import CheckInRecord
 from apps.common.exceptions import Conflict
+from apps.common.throttles import ChainThrottle
 from apps.contracts.serializers import CheckInSerializer, OwnerSpendSerializer
 from apps.contracts.services import sync_contract
 
@@ -79,7 +80,7 @@ class SwitchViewSet(viewsets.ModelViewSet):
         page = self.paginate_queryset(qs)
         return self.get_paginated_response(CheckInSerializer(page, many=True).data)
 
-    @action(detail=True, methods=["get"], url_path="activity")
+    @action(detail=True, methods=["get"], url_path="activity", throttle_classes=[ChainThrottle])
     def activity(self, request, pk=None):
         _, contract = self._contract()
         try:

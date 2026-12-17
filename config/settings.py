@@ -24,9 +24,11 @@ def env_bool(name, default=False):
     return str(os.environ.get(name, str(default))).lower() in ("1", "true", "yes")
 
 
-TESTING = "test" in sys.argv
+# Only `manage.py test`: a bare "test" anywhere in argv (e.g. `--username test`) must not weaken production settings.
+TESTING = sys.argv[1:2] == ["test"]
 DEBUG = env_bool("DJANGO_DEBUG", False)
 SECRET_KEY = env("DJANGO_SECRET_KEY", "insecure-dev-key-change-me" if (DEBUG or TESTING) else None, required=True)
+ADMIN_URL = env("ADMIN_URL", "admin/").strip("/") + "/"  # move it in production to reduce scanning noise
 ALLOWED_HOSTS = [h for h in env("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h]
 
 INSTALLED_APPS = [
@@ -92,7 +94,10 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.AnonRateThrottle",
                                  "rest_framework.throttling.UserRateThrottle"],
     "DEFAULT_THROTTLE_RATES": {"anon": "60/min", "user": "300/min", "auth": "10/min", "claim": "10/hour",
-                               "claim_challenge": "30/hour"},
+                               "claim_challenge": "30/hour", "chain": "120/min"},
+    # Number of reverse proxies in front of Django. 0 = ignore X-Forwarded-For (cannot be spoofed to dodge
+    # rate limits). Set 1 behind a single nginx/Caddy so each client is throttled by its real IP.
+    "NUM_PROXIES": int(env("NUM_PROXIES", "0")),
     "EXCEPTION_HANDLER": "apps.common.handlers.api_exception_handler",
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
 }
@@ -146,4 +151,4 @@ if TESTING:  # fast hashing and no HTTPS redirect for the Django test runner onl
     PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
     REST_FRAMEWORK = {**REST_FRAMEWORK, "DEFAULT_THROTTLE_CLASSES": [], "DEFAULT_THROTTLE_RATES": {
         "anon": "1000/min", "user": "1000/min", "auth": "1000/min", "claim": "1000/min",
-        "claim_challenge": "1000/min"}}
+        "claim_challenge": "1000/min", "chain": "1000/min"}}

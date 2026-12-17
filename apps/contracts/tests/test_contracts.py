@@ -39,7 +39,7 @@ class DeployTests(ChainAPITestCase):
 
     def test_owner_key_cannot_change_after_contracts_exist(self):
         self.deploy(self.make_switch()["id"])
-        r = self.client.patch("/api/auth/profile/", {"owner_pubkey": "02" + "11" * 32}, format="json")
+        r = self.client.patch("/api/auth/profile/", {"owner_pubkey": "02" + "22" * 32}, format="json")
         self.assertEqual(r.status_code, 400)
 
     def test_missing_artifact_is_reported_without_leaking_paths(self):

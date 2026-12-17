@@ -14,6 +14,7 @@ from blockchain import cashscript_service as cs
 from blockchain.address_validator import validate_p2pkh_address
 from blockchain.bch_service import get_chain_provider
 from blockchain.errors import ArtifactError, BlockchainError, InvalidTransaction, NetworkUnavailable
+from blockchain.secp256k1 import is_valid_pubkey
 from blockchain.script import hash160
 from blockchain.transaction_service import (address_from_locking, sender_address, validate_txid, verify_funding)
 
@@ -65,6 +66,9 @@ def instantiate_contract(switch: SwitchConfiguration) -> ContractInstance:
     if not pubkey:
         raise DomainError("Set owner_pubkey on your profile (compressed public key of your BCH wallet) first.",
                           code="owner_pubkey_required")
+    if not is_valid_pubkey(pubkey):
+        raise DomainError("The owner public key on your profile is not a valid secp256k1 key. "
+                          "Correct it before creating a contract.", code="invalid_owner_pubkey")
     network = settings.BCH_NETWORK
     artifact = cs.load_artifact(settings.CASHSCRIPT_ARTIFACT_PATH)
     owner_pkh = hash160(bytes.fromhex(pubkey))

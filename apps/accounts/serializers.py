@@ -3,6 +3,10 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 
+from blockchain.secp256k1 import is_valid_pubkey
+
+INVALID_PUBKEY = "Not a valid secp256k1 public key. Copy the compressed public key from your wallet exactly."
+
 User = get_user_model()
 
 
@@ -20,7 +24,10 @@ class RegisterSerializer(serializers.ModelSerializer):
         return value
 
     def validate_owner_pubkey(self, value):
-        return value.lower()
+        value = value.lower()
+        if value and not is_valid_pubkey(value):
+            raise serializers.ValidationError(INVALID_PUBKEY)
+        return value
 
     def validate(self, attrs):
         try:
@@ -41,6 +48,8 @@ class ProfileSerializer(serializers.ModelSerializer):
 
     def validate_owner_pubkey(self, value):
         value = value.lower()
+        if value and not is_valid_pubkey(value):
+            raise serializers.ValidationError(INVALID_PUBKEY)
         from apps.contracts.models import ContractInstance
         user = self.instance
         if user and user.owner_pubkey and value != user.owner_pubkey \
