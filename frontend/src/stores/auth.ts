@@ -12,7 +12,9 @@ export const useAuthStore = defineStore('auth', () => {
   }
   const login = (b: { email: string; password: string }) => run(() => authApi.login(b))
   const register = (b: { name: string; email: string; password: string }) => run(() => authApi.register(b))
+  // NEW: sign in (or create the account) with a connected Paytaca wallet address
+  const loginWithWallet = (address: string) => run(() => authApi.walletLogin({ address }))
   async function fetchMe() { if (token.value && !user.value) user.value = await authApi.me() }
   function logout() { token.value = null; user.value = null; localStorage.removeItem('ll_token') }
-  return { user, token, loading, error, isAuthenticated, isAdmin, login, register, fetchMe, logout }
+  return { user, token, loading, error, isAuthenticated, isAdmin, login, register, loginWithWallet, fetchMe, logout }
 })

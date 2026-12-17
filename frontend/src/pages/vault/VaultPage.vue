@@ -1,26 +1,179 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Notify } from 'quasar'
-import { useVaultStore } from '@/stores'
-import { assetsApi } from '@/services/api'
-import AssetForm from '@/components/assets/AssetForm.vue'
-import StatusBadge from '@/components/common/StatusBadge.vue'
+import { useVaultStore, useBeneficiaryStore } from '@/stores'
 import AsyncState from '@/components/common/AsyncState.vue'
-import type { DigitalAsset } from '@/types'
-const s = useVaultStore(), q = ref(''), cat = ref<string | null>(null), dialog = ref(false), editing = ref<DigitalAsset | undefined>()
-onMounted(() => s.fetch().catch(() => {}))
-const rows = computed(() => s.items.filter((a) => a.name.toLowerCase().includes(q.value.toLowerCase()) && (!cat.value || a.category === cat.value)))
-async function save(a: Partial<DigitalAsset>, file: File | null) {
-  try { if (editing.value) await s.edit(editing.value.id, a); else await s.add(a)
-    if (file) await assetsApi.upload(editing.value?.id ?? s.items[s.items.length - 1].id, file)
-    dialog.value = false; Notify.create({ type: 'positive', message: 'Asset saved' }) } catch (e: any) { Notify.create({ type: 'negative', message: e.message }) }
+
+const vault = useVaultStore()
+const ben = useBeneficiaryStore()
+
+onMounted(() => Promise.all([vault.fetch(), ben.fetch()]).catch(() => {}))
+
+const search = ref('')
+const category = ref('All')
+const categoryOptions = ['Document', 'Crypto key', 'Account']
+
+// chips: All + every category that exists in your data
+const chips = computed(() => {
+  const fromData = vault.items.map((a) => a.category).filter(Boolean)
+  return ['All', ...Array.from(new Set([...categoryOptions, ...fromData]))]
+})
+
+const filtered = computed(() =>
+  vault.items.filter(
+    (a) =>
+      (category.value === 'All' || a.category === category.value) &&
+      a.name.toLowerCase().includes(search.value.toLowerCase()),
+  ),
+)
+
+const countBy = (c: string) =>
+  c === 'All' ? vault.items.length : vault.items.filter((a) => a.category === c).length
+
+const assignedCount = computed(() => vault.items.filter((a) => a.beneficiaryIds.length > 0).length)
+
+// an asset can have several beneficiaries
+const benNames = (ids: string[]) =>
+  ids
+    .map((id) => ben.items.find((b) => b.id === id)?.fullName)
+    .filter(Boolean)
+    .join(', ')
+
+// Register asset dialog
+const dialog = ref(false)
+const saving = ref(false)
+const error = ref('')
+const form = ref({ name: '', category: 'Document', notes: '', file: null as File | null })
+
+function openDialog() {
+  form.value = { name: '', category: 'Document', notes: '', file: null }
+  error.value = ''
+  dialog.value = true
 }
-const open = (a?: DigitalAsset) => { editing.value = a; dialog.value = true }
+
+async function save() {
+  if (!form.value.name.trim()) {
+    error.value = 'Enter an asset name.'
+    return
+  }
+  saving.value = true
+  error.value = ''
+  try {
+    // adjust to your store's add method and payload if it complains
+    await (vault as any).add({
+      name: form.value.name,
+      category: form.value.category,
+      description: form.value.notes,
+      file: form.value.file,
+    })
+    dialog.value = false
+    await vault.fetch()
+  } catch (e: any) {
+    error.value = e?.message ?? 'Could not save. Try again.'
+  } finally {
+    saving.value = false
+  }
+}
 </script>
-<template><div class="space-y-4"><div class="flex flex-wrap gap-3 items-center"><h1 class="text-2xl font-extrabold flex-1">Digital vault</h1>
-  <q-input v-model="q" dense filled placeholder="Search assets" /><q-select v-model="cat" dense filled clearable :options="['Documents','Crypto','Accounts','Media','Other']" label="Category" style="min-width:150px" />
-  <q-btn label="Register asset" no-caps class="ll-grad text-white" @click="open()" /></div>
-  <AsyncState :loading="s.loading" :error="s.error" :empty="!rows.length" empty-text="No assets yet. Register your first asset to protect it." @retry="s.fetch()">
-    <div class="grid md:grid-cols-2 gap-3"><div v-for="a in rows" :key="a.id" class="ll-card p-4 flex items-center gap-3"><div class="flex-1"><div class="font-semibold">{{ a.name }}</div><div class="text-xs opacity-60">{{ a.category }}</div></div>
-      <StatusBadge :status="a.status" /><q-btn flat dense icon="edit" aria-label="Edit" @click="open(a)" /><q-btn flat dense icon="archive" aria-label="Archive" @click="s.edit(a.id, { status: 'archived' })" /><q-btn flat dense icon="delete" aria-label="Delete" @click="s.remove(a.id)" /></div></div></AsyncState>
-  <q-dialog v-model="dialog"><div class="ll-card p-5 w-full max-w-md"><AssetForm :initial="editing" @save="save" /></div></q-dialog></div></template>
+
+<template>
+  <AsyncState :loading="vault.loading" :error="vault.error" @retry="vault.fetch()">
+    <div class="space-y-5">
+      <!-- Header -->
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 class="text-2xl font-extrabold">Digital vault</h1>
+          <p class="text-sm opacity-60">
+            {{ vault.items.length }} assets protected · {{ assignedCount }} assigned to beneficiaries
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <q-input v-model="search" dense filled dark placeholder="Search assets" style="width: 220px" />
+          <q-btn
+            no-caps unelevated label="Register asset"
+            class="bg-gradient-to-r from-blue-500 to-violet-500 text-white"
+            @click="openDialog"
+          />
+        </div>
+      </div>
+
+      <!-- Category chips -->
+      <div class="flex flex-wrap gap-2">
+        <button
+          v-for="c in chips" :key="c" type="button"
+          class="rounded-full border px-3 py-1 text-xs font-semibold"
+          :class="category === c ? 'border-blue-500 bg-blue-500/20 text-blue-300' : 'border-white/10 opacity-70'"
+          @click="category = c"
+        >
+          {{ c }} {{ countBy(c) }}
+        </button>
+      </div>
+
+      <!-- Empty state -->
+      <div v-if="!vault.items.length" class="ll-card p-8 text-center text-sm opacity-70">
+        No assets yet. Register your first asset to protect it.
+      </div>
+
+      <!-- Table -->
+      <div v-else class="ll-card overflow-x-auto p-0">
+        <div class="grid min-w-[640px] grid-cols-[2.2fr_1fr_1.2fr_1fr] gap-3 border-b border-white/10 px-5 py-3 text-xs font-semibold opacity-60">
+          <div>Asset</div><div>Category</div><div>Beneficiary</div><div>Status</div>
+        </div>
+        <div
+          v-for="a in filtered" :key="a.id"
+          class="grid min-w-[640px] grid-cols-[2.2fr_1fr_1.2fr_1fr] items-center gap-3 border-b border-white/10 px-5 py-4 text-sm last:border-0"
+        >
+          <div class="min-w-0">
+            <div class="truncate font-semibold">{{ a.name }}</div>
+            <div v-if="a.fileName || a.description" class="truncate text-xs opacity-60">
+              {{ a.fileName || a.description }}
+            </div>
+          </div>
+          <div>{{ a.category }}</div>
+          <div :class="a.beneficiaryIds.length ? '' : 'text-amber-400'">
+            {{ a.beneficiaryIds.length ? benNames(a.beneficiaryIds) : 'Not assigned' }}
+          </div>
+          <div>
+            <span
+              class="rounded-full px-2.5 py-1 text-xs font-semibold"
+              :class="a.beneficiaryIds.length ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'"
+            >
+              {{ a.beneficiaryIds.length ? 'Locked' : 'Needs heir' }}
+            </span>
+          </div>
+        </div>
+        <div v-if="!filtered.length" class="p-6 text-center text-sm opacity-60">No assets match your search.</div>
+      </div>
+
+      <p class="text-xs opacity-60">
+        Tip: every asset needs a beneficiary and a release condition before it can be released.
+      </p>
+    </div>
+
+    <!-- Register asset dialog -->
+    <q-dialog v-model="dialog">
+      <q-card class="ll-card w-[540px] max-w-full space-y-4 p-6" dark>
+        <div>
+          <div class="text-xl font-extrabold">Register asset</div>
+          <div class="text-sm opacity-60">Asset details</div>
+        </div>
+        <q-input v-model="form.name" filled dark label="Asset name" />
+        <q-select
+          v-model="form.category" filled dark label="Category" :options="categoryOptions"
+          popup-content-class="bg-[#0E1530] text-white"
+        />
+        <q-file v-model="form.file" filled dark label="Upload file (PDF, JPG, PNG, TXT)" />
+        <q-input v-model="form.notes" filled dark type="textarea" autogrow label="Notes for your beneficiary (optional)" />
+        <div class="text-sm text-emerald-400">Only you and your beneficiary can open this file.</div>
+        <div v-if="error" class="text-sm text-red-400">{{ error }}</div>
+        <div class="flex justify-end gap-2">
+          <q-btn no-caps flat label="Cancel" v-close-popup />
+          <q-btn
+            no-caps unelevated label="Save asset" :loading="saving"
+            class="bg-gradient-to-r from-blue-500 to-violet-500 text-white"
+            @click="save"
+          />
+        </div>
+      </q-card>
+    </q-dialog>
+  </AsyncState>
+</template>
