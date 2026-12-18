@@ -1,0 +1,229 @@
+
+pragma cashscript ^0.13.0;
+
+/*
+ * Dead Man's Switch
+ * Bitcoin Cash - CashScript 0.13.0
+ *
+ * Features:
+ * 1. Owner check-in
+ * 2. Beneficiary claim after inactivity period
+ * 3. Final balance payout when regular release is no longer possible
+ * 4. Optional owner-authorized recovery
+ *
+ * The inactivityPeriod is measured in blocks.
+ * Miner fee is fixed at 1000 satoshis.
+ *
+ * Only one contract UTXO is supported per transaction.
+ */
+
+contract DeadMansSwitch(
+    pubkey ownerPk,
+    bytes20 beneficiaryPkh,
+    int inactivityPeriod,
+    int releaseAmount,
+    bytes20 recoveryPkh
+) {
+
+    // Fixed miner fee
+    int fee = 1000;
+
+    // Zero hash means recovery is disabled.
+    bytes20 zeroPkh = 0x0000000000000000000000000000000000000000;
+
+
+    /*
+     * 1. OWNER CHECK-IN
+     *
+     * Owner signs a transaction that recreates the contract UTXO.
+     * Spending and recreating the UTXO resets its relative age.
+     */
+
+    function checkIn(sig ownerSig) {
+
+        require(inactivityPeriod > 0);
+        require(inactivityPeriod <= 65535);
+        require(releaseAmount >= 546);
+
+        require(checkSig(ownerSig, ownerPk));
+
+        // Only one contract input and one output.
+        require(this.activeInputIndex == 0);
+        require(tx.inputs.length == 1);
+        require(tx.outputs.length == 1);
+
+        int inputValue = tx.inputs[0].value;
+
+        // Preserve enough value for the fee and dust.
+        require(inputValue >= fee + 546);
+
+        // Recreate the same contract.
+        require(
+            tx.outputs[0].lockingBytecode ==
+            tx.inputs[0].lockingBytecode
+        );
+
+        // Enforce the exact miner fee.
+        require(
+            tx.outputs[0].value == inputValue - fee
+        );
+    }
+
+
+    /*
+     * 2. BENEFICIARY CLAIM
+     *
+     * Beneficiary can claim the configured releaseAmount
+     * after the required inactivity period.
+     *
+     * Remaining balance returns to the same contract.
+     */
+
+    function claim(
+        sig beneficiarySig,
+        pubkey beneficiaryPk
+    ) {
+
+        require(inactivityPeriod > 0);
+        require(inactivityPeriod <= 65535);
+        require(releaseAmount >= 546);
+
+        // Enforce relative timelock.
+        require(this.age >= inactivityPeriod);
+
+        // Verify beneficiary identity and signature.
+        require(hash160(beneficiaryPk) == beneficiaryPkh);
+        require(checkSig(beneficiarySig, beneficiaryPk));
+
+        // Only one contract input.
+        require(this.activeInputIndex == 0);
+        require(tx.inputs.length == 1);
+
+        int inputValue = tx.inputs[0].value;
+
+        // Enough funds for release, fee, and contract change.
+        require(
+            inputValue >= releaseAmount + fee + 546
+        );
+
+        // Exactly two outputs.
+        require(tx.outputs.length == 2);
+
+        bytes25 beneficiaryLock =
+            new LockingBytecodeP2PKH(beneficiaryPkh);
+
+        // Output 1: Beneficiary receives exact release amount.
+        require(
+            tx.outputs[0].lockingBytecode == beneficiaryLock
+        );
+
+        require(
+            tx.outputs[0].value == releaseAmount
+        );
+
+        // Output 2: Remaining balance returns to contract.
+        require(
+            tx.outputs[1].lockingBytecode ==
+            tx.inputs[0].lockingBytecode
+        );
+
+        require(
+            tx.outputs[1].value ==
+            inputValue - releaseAmount - fee
+        );
+    }
+
+
+    /*
+     * 3. FINAL CLAIM
+     *
+     * Used when the contract balance is too small
+     * to pay the full releaseAmount and preserve
+     * dust-safe contract change.
+     *
+     * The beneficiary receives the remaining balance
+     * minus the miner fee.
+     */
+
+    function claimAll(
+        sig beneficiarySig,
+        pubkey beneficiaryPk
+    ) {
+
+        require(inactivityPeriod > 0);
+        require(inactivityPeriod <= 65535);
+        require(releaseAmount >= 546);
+
+        require(this.age >= inactivityPeriod);
+
+        // Verify beneficiary.
+        require(hash160(beneficiaryPk) == beneficiaryPkh);
+        require(checkSig(beneficiarySig, beneficiaryPk));
+
+        require(this.activeInputIndex == 0);
+        require(tx.inputs.length == 1);
+        require(tx.outputs.length == 1);
+
+        int inputValue = tx.inputs[0].value;
+
+        // Contract must have enough funds for a valid payout.
+        require(inputValue >= fee + 546);
+
+        // Only use final claim when normal claim is not possible.
+        require(
+            inputValue < releaseAmount + fee + 546
+        );
+
+        bytes25 beneficiaryLock =
+            new LockingBytecodeP2PKH(beneficiaryPkh);
+
+        // All remaining funds go to the beneficiary.
+        require(
+            tx.outputs[0].lockingBytecode == beneficiaryLock
+        );
+
+        // Enforce exact payout and miner fee.
+        require(
+            tx.outputs[0].value == inputValue - fee
+        );
+    }
+
+
+    /*
+     * 4. OPTIONAL OWNER RECOVERY
+     *
+     * Owner may recover the contract balance
+     * to the configured recovery address.
+     *
+     * Recovery is disabled when recoveryPkh is zero.
+     */
+
+    function recover(sig ownerSig) {
+
+        require(recoveryPkh != zeroPkh);
+
+        require(checkSig(ownerSig, ownerPk));
+
+        require(this.activeInputIndex == 0);
+        require(tx.inputs.length == 1);
+        require(tx.outputs.length == 1);
+
+        int inputValue = tx.inputs[0].value;
+
+        require(inputValue >= fee + 546);
+
+        bytes25 recoveryLock =
+            new LockingBytecodeP2PKH(recoveryPkh);
+
+        // Funds can only go to the configured recovery address.
+        require(
+            tx.outputs[0].lockingBytecode == recoveryLock
+        );
+
+        // Enforce exact recovery amount and miner fee.
+        require(
+            tx.outputs[0].value == inputValue - fee
+        );
+    }
+
+}
