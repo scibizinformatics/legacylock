@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useVaultStore, useBeneficiaryStore, useCheckinStore, useNotificationStore } from '@/stores'
+import { checkinApi } from '@/services/api'
 import StatCard from '@/components/dashboard/StatCard.vue'
 import CountdownTimer from '@/components/dashboard/CountdownTimer.vue'
 import AsyncState from '@/components/common/AsyncState.vue'
@@ -51,6 +52,31 @@ const fmt = (d: string | Date) =>
   new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 
 const recentCheckins = computed(() => ci.items.slice(0, 3))
+
+// ---- check in without leaving the dashboard ----
+const checkingIn = ref(false)
+const justCheckedIn = ref(false)
+const checkinError = ref('')
+
+const checkedInToday = computed(
+  () => !!lastCheckIn.value && lastCheckIn.value.toDateString() === new Date().toDateString(),
+)
+
+async function checkIn() {
+  if (checkingIn.value || checkedInToday.value) return
+  checkingIn.value = true
+  checkinError.value = ''
+  justCheckedIn.value = false
+  try {
+    await checkinApi.confirm()
+    await ci.fetch() // refresh last check-in, countdown and recent list
+    justCheckedIn.value = true
+  } catch (e: any) {
+    checkinError.value = e?.message ?? 'Check-in failed. Please try again.'
+  } finally {
+    checkingIn.value = false
+  }
+}
 </script>
 
 <template>
@@ -74,6 +100,16 @@ const recentCheckins = computed(() => ci.items.slice(0, 3))
         </span>
       </div>
 
+      <!-- Success message after checking in -->
+      <div
+        v-if="justCheckedIn"
+        class="flex items-center gap-3 rounded-xl border border-emerald-800 bg-emerald-950 px-4 py-3 text-sm"
+        role="status"
+      >
+        <span class="font-bold text-emerald-400">Check-in confirmed</span>
+        <span class="opacity-80">Your next check-in is due in {{ daysLeft }} days.</span>
+      </div>
+
       <!-- Hero: check-in + setup -->
       <div class="grid grid-cols-1 gap-4 lg:grid-cols-[1.5fr_1fr]">
         <div class="ll-card space-y-4 p-5">
@@ -86,18 +122,20 @@ const recentCheckins = computed(() => ci.items.slice(0, 3))
             />
           </div>
           <div class="flex flex-wrap items-center gap-4">
-            <!-- change the path if your check-in route is different -->
             <q-btn
               no-caps
               unelevated
-              label="Check in now"
-              to="/app/checkin"
-              class="bg-gradient-to-r from-blue-500 to-violet-500 text-white"
+              :label="checkedInToday ? 'Checked in today' : 'Check in now'"
+              :loading="checkingIn"
+              :disable="checkedInToday"
+              :class="checkedInToday ? '' : 'bg-gradient-to-r from-blue-500 to-violet-500 text-white'"
+              @click="checkIn"
             />
             <span class="text-sm opacity-60">
               Last check-in: {{ lastCheckIn ? fmt(lastCheckIn) : 'none yet' }} · Every {{ CHECKIN_DAYS }} days
             </span>
           </div>
+          <div v-if="checkinError" class="text-sm text-red-400">{{ checkinError }}</div>
         </div>
 
         <div class="ll-card p-5">

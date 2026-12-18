@@ -13,9 +13,15 @@ const PREFIX = (import.meta.env.VITE_BCH_PREFIX ?? 'bitcoincash') as
   | 'bchreg'
 const RECEIVE = 0 // BCH convention: 0 = receive, 1 = change
 
+// auto-retry when the key exchange times out (slow relay, late wallet reply)
+const MAX_RETRIES = 2
+const RETRY_DELAY_MS = 400
+
 function create() {
   const address = ref<string | null>(null)
   const localError = ref<string | null>(null)
+  const retrying = ref(false)
+  let retries = 0
 
   const wc = useWizardConnect({
     dappName: 'LegacyLock',
@@ -72,12 +78,49 @@ function create() {
   )
 
   watch(wc.state, (s) => {
-    if (s === 'connected') deriveAddress(wc.manager.value, 'state connected')
+    if (s === 'connected') {
+      retries = 0
+      retrying.value = false
+      localError.value = null
+      deriveAddress(wc.manager.value, 'state connected')
+    }
     if (s === 'idle' || s === 'disconnected') address.value = null
   })
 
-  const error = computed(() => localError.value ?? wc.error.value ?? null)
-  const connecting = computed(() => wc.state.value === 'connecting')
+  // retry automatically on key exchange timeout instead of showing an error
+  watch(wc.error, (e: any) => {
+    if (!e) return
+    const msg = String(e?.message ?? e)
+    if (!/timed out|timeout/i.test(msg)) return
+    if (retries >= MAX_RETRIES) {
+      retrying.value = false
+      return
+    }
+    retries++
+    retrying.value = true
+    if (DEBUG) console.log(`[wc] timeout, retry ${retries}/${MAX_RETRIES}`)
+    try {
+      wc.disconnect()
+    } catch {
+      // already closing, safe to ignore
+    }
+    setTimeout(() => {
+      retrying.value = false
+      try {
+        wc.connect()
+      } catch (err: any) {
+        localError.value = err?.message ?? 'Could not connect wallet.'
+      }
+    }, RETRY_DELAY_MS)
+  })
+
+  // hide the timeout error while a retry is in progress
+  const error = computed(() =>
+    retrying.value ? null : (localError.value ?? wc.error.value ?? null),
+  )
+  const connecting = computed(
+    () => retrying.value || wc.state.value === 'connecting',
+  )
   const connected = computed(() => !!address.value)
 
   function connect() {
@@ -87,6 +130,7 @@ function create() {
       return
     }
     localError.value = null
+    retries = 0
     try {
       wc.connect()
     } catch (e: any) {
@@ -94,8 +138,16 @@ function create() {
     }
   }
 
+  // call when the login page opens, so the session and relays are ready
+  // before the user scans (QR is created once and reused)
+  function prewarm() {
+    if (wc.state.value === 'idle' || wc.state.value === 'disconnected') connect()
+  }
+
   function disconnect() {
     address.value = null
+    retries = 0
+    retrying.value = false
     // nothing to close if there's no active session
     if (wc.state.value === 'idle' || wc.state.value === 'disconnected') return
     try {
@@ -112,6 +164,7 @@ function create() {
     connecting,
     connected,
     connect,
+    prewarm,
     disconnect,
     state: wc.state,
     uri: wc.uri,

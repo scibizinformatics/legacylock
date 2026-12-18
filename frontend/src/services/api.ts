@@ -8,6 +8,13 @@ if (import.meta.env.VITE_USE_MOCK === 'true') enableMock(http)
 // public endpoints: never send a token to them, and never auto-logout/redirect on their 401
 const isAuthCall = (url?: string) => /\/auth\/(login|register|wallet|forgot-password|reset-password|verify-email)/.test(url ?? '')
 
+// remove the token and any saved user data (keys that start with "ll_")
+function clearSession() {
+  Object.keys(localStorage)
+    .filter((k) => k.startsWith('ll_'))
+    .forEach((k) => localStorage.removeItem(k))
+}
+
 http.interceptors.request.use((c) => {
   const t = localStorage.getItem('ll_token')
   if (t && !isAuthCall(c.url)) c.headers.Authorization = `Bearer ${t}`
@@ -16,7 +23,7 @@ http.interceptors.request.use((c) => {
 http.interceptors.response.use((r) => r, (e) => {
   const status = e.response?.status
   if (status === 401 && !isAuthCall(e.config?.url)) {
-    localStorage.removeItem('ll_token')
+    clearSession()
     if (location.pathname !== '/login') location.href = '/login'
   }
   // keep the original status and response so callers can see the real error

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useVaultStore, useBeneficiaryStore } from '@/stores'
+import { assetsApi } from '@/services/api'
 import AsyncState from '@/components/common/AsyncState.vue'
 
 const vault = useVaultStore()
@@ -73,6 +74,43 @@ async function save() {
     saving.value = false
   }
 }
+
+// Assign heir dialog
+const assignDialog = ref(false)
+const assigning = ref(false)
+const assignError = ref('')
+const assignAsset = ref<any>(null)
+const selectedIds = ref<string[]>([])
+
+const benOptions = computed(() =>
+  ben.items.map((b: any) => ({ label: b.fullName, value: b.id })),
+)
+
+function openAssign(a: any) {
+  assignAsset.value = a
+  selectedIds.value = [...(a.beneficiaryIds ?? [])]
+  assignError.value = ''
+  assignDialog.value = true
+}
+
+async function saveAssign() {
+  if (!assignAsset.value) return
+  if (!selectedIds.value.length) {
+    assignError.value = 'Choose at least one beneficiary.'
+    return
+  }
+  assigning.value = true
+  assignError.value = ''
+  try {
+    await assetsApi.update(assignAsset.value.id, { beneficiaryIds: selectedIds.value })
+    assignDialog.value = false
+    await vault.fetch()
+  } catch (e: any) {
+    assignError.value = e?.message ?? 'Could not save. Try again.'
+  } finally {
+    assigning.value = false
+  }
+}
 </script>
 
 <template>
@@ -115,12 +153,12 @@ async function save() {
 
       <!-- Table -->
       <div v-else class="ll-card overflow-x-auto p-0">
-        <div class="grid min-w-[640px] grid-cols-[2.2fr_1fr_1.2fr_1fr] gap-3 border-b border-white/10 px-5 py-3 text-xs font-semibold opacity-60">
-          <div>Asset</div><div>Category</div><div>Beneficiary</div><div>Status</div>
+        <div class="grid min-w-[720px] grid-cols-[2.2fr_1fr_1.2fr_1fr_1fr] gap-3 border-b border-white/10 px-5 py-3 text-xs font-semibold opacity-60">
+          <div>Asset</div><div>Category</div><div>Beneficiary</div><div>Status</div><div>Action</div>
         </div>
         <div
           v-for="a in filtered" :key="a.id"
-          class="grid min-w-[640px] grid-cols-[2.2fr_1fr_1.2fr_1fr] items-center gap-3 border-b border-white/10 px-5 py-4 text-sm last:border-0"
+          class="grid min-w-[720px] grid-cols-[2.2fr_1fr_1.2fr_1fr_1fr] items-center gap-3 border-b border-white/10 px-5 py-4 text-sm last:border-0"
         >
           <div class="min-w-0">
             <div class="truncate font-semibold">{{ a.name }}</div>
@@ -129,7 +167,7 @@ async function save() {
             </div>
           </div>
           <div>{{ a.category }}</div>
-          <div :class="a.beneficiaryIds.length ? '' : 'text-amber-400'">
+          <div :class="a.beneficiaryIds.length ? 'font-semibold text-emerald-400' : 'text-amber-400'">
             {{ a.beneficiaryIds.length ? benNames(a.beneficiaryIds) : 'Not assigned' }}
           </div>
           <div>
@@ -137,8 +175,20 @@ async function save() {
               class="rounded-full px-2.5 py-1 text-xs font-semibold"
               :class="a.beneficiaryIds.length ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'"
             >
-              {{ a.beneficiaryIds.length ? 'Locked' : 'Needs heir' }}
+              {{ a.beneficiaryIds.length ? 'Protected' : 'Needs heir' }}
             </span>
+          </div>
+          <div>
+            <q-btn
+              v-if="!a.beneficiaryIds.length"
+              no-caps outline dense size="sm" label="Assign heir" class="px-3"
+              @click="openAssign(a)"
+            />
+            <q-btn
+              v-else
+              no-caps flat dense size="sm" label="Edit" class="text-blue-300"
+              @click="openAssign(a)"
+            />
           </div>
         </div>
         <div v-if="!filtered.length" class="p-6 text-center text-sm opacity-60">No assets match your search.</div>
@@ -171,6 +221,44 @@ async function save() {
             no-caps unelevated label="Save asset" :loading="saving"
             class="bg-gradient-to-r from-blue-500 to-violet-500 text-white"
             @click="save"
+          />
+        </div>
+      </q-card>
+    </q-dialog>
+
+    <!-- Assign heir dialog -->
+    <q-dialog v-model="assignDialog">
+      <q-card class="ll-card w-[480px] max-w-full space-y-4 p-6" dark>
+        <div>
+          <div class="text-xl font-extrabold">Assign heir</div>
+          <div class="text-sm opacity-60">{{ assignAsset?.name }}</div>
+        </div>
+
+        <template v-if="benOptions.length">
+          <q-select
+            v-model="selectedIds"
+            filled dark multiple use-chips emit-value map-options
+            label="Beneficiaries"
+            :options="benOptions"
+            popup-content-class="bg-[#0E1530] text-white"
+          />
+        </template>
+        <div v-else class="text-sm opacity-70">
+          You have no beneficiaries yet.
+          <router-link to="/app/beneficiaries" class="text-blue-300 underline" @click="assignDialog = false">
+            Add a beneficiary
+          </router-link>
+          first.
+        </div>
+
+        <div v-if="assignError" class="text-sm text-red-400">{{ assignError }}</div>
+        <div class="flex justify-end gap-2">
+          <q-btn no-caps flat label="Cancel" v-close-popup />
+          <q-btn
+            v-if="benOptions.length"
+            no-caps unelevated label="Save" :loading="assigning"
+            class="bg-gradient-to-r from-blue-500 to-violet-500 text-white"
+            @click="saveAssign"
           />
         </div>
       </q-card>

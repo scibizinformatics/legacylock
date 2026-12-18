@@ -1,19 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import * as stores from '@/stores'
+import { releaseApi } from '@/services/api'
 
-// Find the store whose name contains "condition" (for example useReleaseConditionsStore).
-// Once you know the real name, replace this block with a normal import.
-const storeKey = Object.keys(stores).find((k) => /^use.*condition/i.test(k))
-const store: any = storeKey ? (stores as any)[storeKey]() : null
-
-// If your store uses different field names, change the right-hand side here.
-const FIELDS = {
-  inactivityDays: 'inactivityDays',
-  graceDays: 'graceDays',
-  requireVerification: 'requireVerification',
-  requiredApprovals: 'requiredApprovals',
-}
+const loading = ref(true)
+const saving = ref(false)
+const saved = ref(false)
+const error = ref('')
 
 const form = ref({
   inactivityDays: 30,
@@ -21,23 +13,33 @@ const form = ref({
   requireVerification: true,
   requiredApprovals: 1,
 })
-const loading = ref(true)
-const saving = ref(false)
-const saved = ref(false)
-const error = ref('')
+
+// The server object, kept so fields this page doesn't edit are sent back unchanged
+let loaded: Record<string, any> = {}
+
+// Property names your backend might use. The first one found on load is used for saving.
+const NAMES: Record<keyof typeof form.value, string[]> = {
+  inactivityDays: ['inactivityDays', 'inactivityPeriod', 'inactivityPeriodDays', 'inactivity'],
+  graceDays: ['graceDays', 'gracePeriodDays', 'gracePeriod', 'grace'],
+  requireVerification: ['requireVerification', 'requireBeneficiaryVerification', 'verificationRequired'],
+  requiredApprovals: ['requiredApprovals', 'approvalsRequired', 'approvals'],
+}
+const keyOf = {} as Record<keyof typeof form.value, string>
+for (const f of Object.keys(NAMES) as (keyof typeof form.value)[]) keyOf[f] = NAMES[f][0]
 
 onMounted(async () => {
   try {
-    await store?.fetch?.()
-    const current = store?.conditions ?? store?.current ?? store?.item ?? store?.data ?? null
-    if (current) {
-      for (const k of Object.keys(FIELDS) as (keyof typeof FIELDS)[]) {
-        const v = current[FIELDS[k]]
-        if (v !== undefined) (form.value as any)[k] = v
+    const c: any = (await releaseApi.conditions()) ?? {}
+    loaded = c
+    for (const f of Object.keys(NAMES) as (keyof typeof form.value)[]) {
+      const k = NAMES[f].find((n) => c[n] !== undefined)
+      if (k) {
+        keyOf[f] = k
+        ;(form.value as any)[f] = c[k]
       }
     }
   } catch {
-    /* keep defaults */
+    /* keep defaults, for example for a new account with nothing saved yet */
   } finally {
     loading.value = false
   }
@@ -49,25 +51,19 @@ async function save() {
   error.value = ''
   saved.value = false
   const f = form.value
-  if (f.inactivityDays < 1 || f.graceDays < 0 || f.requiredApprovals < 1) {
-    error.value = 'Days must be positive and at least 1 approval is required.'
-    return
-  }
-  const save = store?.save ?? store?.update ?? store?.set
-  if (typeof save !== 'function') {
-    error.value = storeKey
-      ? `The store ${storeKey} has no save/update function.`
-      : 'No conditions store found in @/stores. Check its name.'
+  if (!(f.inactivityDays >= 1) || !(f.graceDays >= 0) || !(f.requiredApprovals >= 1)) {
+    error.value = 'Inactivity must be at least 1 day, grace cannot be negative, and at least 1 approval is required.'
     return
   }
   saving.value = true
   try {
-    const payload: Record<string, unknown> = {}
-    for (const k of Object.keys(FIELDS) as (keyof typeof FIELDS)[]) payload[FIELDS[k]] = f[k]
-    await save.call(store, payload)
+    const payload: Record<string, any> = { ...loaded }
+    for (const k of Object.keys(keyOf) as (keyof typeof form.value)[]) payload[keyOf[k]] = f[k]
+    await releaseApi.saveConditions(payload as any)
+    loaded = payload
     saved.value = true
   } catch (e: any) {
-    error.value = e?.message ?? 'Could not save.'
+    error.value = e?.message ?? 'Could not save. Try again.'
   } finally {
     saving.value = false
   }
@@ -76,7 +72,10 @@ async function save() {
 
 <template>
   <div class="max-w-3xl space-y-5">
-    <h1 class="text-2xl font-extrabold">Release conditions</h1>
+    <div>
+      <h1 class="text-2xl font-extrabold">Release conditions</h1>
+      <p class="text-sm opacity-60">Choose when your assets become eligible for release.</p>
+    </div>
 
     <div v-if="loading" class="text-sm opacity-60">Loading...</div>
 
@@ -90,7 +89,12 @@ async function save() {
           <q-toggle v-model="form.requireVerification" label="Require beneficiary verification" />
           <div class="ml-14 text-xs opacity-60">Beneficiaries must confirm their identity before release.</div>
         </div>
-        <q-input v-model.number="form.requiredApprovals" filled dark type="number" min="1" label="Required approvals" class="sm:w-1/2" />
+        <q-input
+          v-model.number="form.requiredApprovals"
+          filled dark type="number" min="1"
+          label="Required approvals"
+          class="sm:w-1/2"
+        />
       </div>
 
       <div class="ll-card p-5">
@@ -119,7 +123,7 @@ async function save() {
         />
         <span class="text-sm opacity-60">Assets become eligible for release after {{ total }} days without a check-in.</span>
       </div>
-      <div v-if="saved" class="text-sm text-emerald-400">Conditions saved.</div>
+      <div v-if="saved" class="text-sm font-semibold text-emerald-400" role="status">Conditions saved.</div>
       <div v-if="error" class="text-sm text-red-400">{{ error }}</div>
     </template>
   </div>

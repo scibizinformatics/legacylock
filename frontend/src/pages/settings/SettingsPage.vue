@@ -19,6 +19,25 @@ const {
 const walletAddress = computed(() => address.value ?? user.value?.walletAddress ?? null)
 const err = computed(() => walletError.value ?? '')
 
+// QR dialog: only open it when the user clicks Connect/Reconnect,
+// not on silent background reconnects
+const showQr = ref(false)
+
+function startConnect() {
+  showQr.value = true
+  connect()
+}
+
+function closeQr() {
+  showQr.value = false
+  if (!connected.value) disconnect()
+}
+
+// close the dialog as soon as the wallet connects
+watch(connected, (c) => {
+  if (c) showQr.value = false
+})
+
 // Notification preferences: stored in this browser only (your backend has no field for them yet)
 const KEY = 'legacylock:prefs'
 const prefs = ref({ email: true, push: false, reminders: true })
@@ -68,7 +87,7 @@ function logout() {
         <div class="break-all text-sm opacity-60">
           {{ walletAddress ?? 'No wallet connected. Needed to release assets on-chain.' }}
         </div>
-        <div v-if="connecting" class="text-xs opacity-60">
+        <div v-if="connecting && showQr" class="text-xs opacity-60">
           Scan the QR code with the Paytaca app…
         </div>
       </div>
@@ -81,17 +100,17 @@ function logout() {
         no-caps
         outline
         :label="walletAddress ? 'Reconnect wallet' : 'Connect wallet'"
-        :loading="connecting"
-        @click="connect()"
+        :loading="connecting && showQr"
+        @click="startConnect()"
       />
       <q-btn v-else no-caps outline label="Disconnect" @click="disconnect()" />
     </div>
 
     <WizardConnectQRDialog
-      :show="state === 'connecting'"
+      :show="showQr && state === 'connecting'"
       :uri="uri ?? ''"
       :qrUri="qrUri ?? ''"
-      :onClose="disconnect"
+      :onClose="closeQr"
       title="Connect Paytaca wallet"
       subtitle="Scan this QR code with the Paytaca app"
     />

@@ -1,6 +1,6 @@
 <!-- src/pages/landing/LandingPage.vue -->
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, type Directive } from 'vue'
+import { onMounted, onUnmounted, ref, type Directive } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores'
 
@@ -56,24 +56,13 @@ function onScroll() {
   })
 }
 
-// ---- live countdown in the demo vault card ----
-const left = ref(29 * 86400 + 23 * 3600 + 41 * 60)
-const pad = (n: number) => String(n).padStart(2, '0')
-const dd = computed(() => pad(Math.floor(left.value / 86400)))
-const hh = computed(() => pad(Math.floor((left.value % 86400) / 3600)))
-const mm = computed(() => pad(Math.floor((left.value % 3600) / 60)))
-const ss = computed(() => pad(left.value % 60))
-let timer: ReturnType<typeof setInterval> | undefined
-
 onMounted(() => {
   onScroll()
   window.addEventListener('scroll', onScroll, { passive: true })
-  if (!reduceMotion) timer = setInterval(() => { left.value-- }, 1000)
 })
 onUnmounted(() => {
   window.removeEventListener('scroll', onScroll)
   if (raf) cancelAnimationFrame(raf)
-  if (timer) clearInterval(timer)
 })
 
 const features = [
@@ -126,40 +115,15 @@ const faqs = [
     </header>
 
     <main class="relative">
-      <!-- hero -->
-      <section class="max-w-5xl mx-auto px-4 pt-14 pb-20 grid gap-12 md:grid-cols-2 items-center">
-        <div>
-          <div v-reveal class="chip">Built on Bitcoin Cash</div>
-          <h1 v-reveal="100" class="mt-5 text-4xl md:text-5xl font-extrabold leading-tight">Your digital legacy, released only when your conditions are met.</h1>
-          <p v-reveal="200" class="mt-5 text-lg opacity-75">Set aside assets for the people you choose, and decide exactly when and how they get access. Nothing moves early.</p>
-          <div v-reveal="300" class="mt-8 flex flex-wrap gap-3">
-            <q-btn v-if="auth.isAuthenticated" no-caps size="lg" label="Go to dashboard" to="/app/dashboard" class="ll-grad text-white" />
-            <q-btn v-else no-caps size="lg" label="Connect Paytaca wallet" icon="account_balance_wallet" class="ll-grad text-white" @click="goLogin()" />
-            <q-btn no-caps size="lg" outline label="See how it works" href="#how" />
-          </div>
-        </div>
-
-        <!-- demo vault card: reveals, then drifts slower than the page -->
-        <div v-reveal="200" class="reveal-right">
-          <div class="vault ll-card p-5">
-            <div class="flex items-center justify-between">
-              <div class="font-bold">Your vault</div>
-              <span class="badge-ok">Wallet connected</span>
-            </div>
-            <div class="mt-4 rounded-xl p-4" style="background:#111a3d">
-              <div class="text-xs opacity-70">Next check-in due in</div>
-              <div class="mt-2 grid grid-cols-4 gap-2 text-center">
-                <div class="tick"><div class="num">{{ dd }}</div><div class="lbl">days</div></div>
-                <div class="tick"><div class="num">{{ hh }}</div><div class="lbl">hrs</div></div>
-                <div class="tick"><div class="num">{{ mm }}</div><div class="lbl">min</div></div>
-                <div class="tick"><div class="num">{{ ss }}</div><div class="lbl">sec</div></div>
-              </div>
-            </div>
-            <div class="mt-3 space-y-2">
-              <div class="row"><div><div class="font-bold text-sm">Family land title</div><div class="text-xs opacity-60">Beneficiary: Maria</div></div><span class="text-xs font-bold text-blue-200">Active</span></div>
-              <div class="row"><div><div class="font-bold text-sm">Bank instructions</div><div class="text-xs opacity-60">Beneficiary: Jun</div></div><span class="text-xs font-bold text-blue-200">Active</span></div>
-            </div>
-          </div>
+      <!-- hero (centered, no vault card) -->
+      <section class="max-w-3xl mx-auto px-4 pt-20 pb-24 text-center">
+        <div v-reveal class="chip">Built on Bitcoin Cash</div>
+        <h1 v-reveal="100" class="mt-5 text-4xl md:text-6xl font-extrabold leading-tight">Your digital legacy, released only when your conditions are met.</h1>
+        <p v-reveal="200" class="mt-5 text-lg opacity-75 max-w-2xl mx-auto">Set aside assets for the people you choose, and decide exactly when and how they get access. Nothing moves early.</p>
+        <div v-reveal="300" class="mt-8 flex flex-wrap justify-center gap-3">
+          <q-btn v-if="auth.isAuthenticated" no-caps size="lg" label="Go to dashboard" to="/app/dashboard" class="ll-grad text-white" />
+          <q-btn v-else no-caps size="lg" label="Connect Paytaca wallet" icon="account_balance_wallet" class="ll-grad text-white" @click="goLogin()" />
+          <q-btn no-caps size="lg" outline label="See how it works" href="#how" />
         </div>
       </section>
 
@@ -217,6 +181,16 @@ const faqs = [
           </q-expansion-item>
         </div>
       </section>
+
+      <!-- closing call to action -->
+      <section class="max-w-4xl mx-auto px-4 pb-20" aria-labelledby="cta-h">
+        <div v-reveal class="cta text-center">
+          <h2 id="cta-h" class="text-3xl font-extrabold">Protect what matters, on your terms.</h2>
+          <p class="mt-3 mb-6 opacity-80">Connect your Paytaca wallet to set up your vault. No email or password needed.</p>
+          <q-btn v-if="auth.isAuthenticated" no-caps size="lg" label="Go to dashboard" to="/app/dashboard" color="white" text-color="indigo-10" />
+          <q-btn v-else no-caps size="lg" label="Connect Paytaca wallet" color="white" text-color="indigo-10" @click="goLogin()" />
+        </div>
+      </section>
     </main>
 
     <footer class="border-t border-white/10 py-8 text-sm relative">
@@ -263,19 +237,13 @@ const faqs = [
 
 .chip { display: inline-block; font-size: 13px; font-weight: 700; color: #b9c8ff;
   border: 1px solid #34457f; border-radius: 999px; padding: 6px 14px; background: #0f1736; }
-.badge-ok { font-size: 12px; font-weight: 700; color: #4be0a4; background: #0e2a26; border-radius: 999px; padding: 5px 12px; }
-.tick { background: #0a1030; border-radius: 10px; padding: 8px 0; }
-.tick .num { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.tick .lbl { font-size: 11px; opacity: .65; }
-.row { display: flex; justify-content: space-between; align-items: center; background: #111a3d; border-radius: 12px; padding: 12px 14px; }
 
-/* vault card drifts up slightly while you scroll */
-.vault { transform: translateY(calc(var(--sy) * -.06px)); }
+/* closing call to action */
+.cta { border-radius: 24px; padding: 48px 24px; background: linear-gradient(135deg, #1d3a8a, #5b21b6); }
 
 /* reveal on scroll */
 .reveal { opacity: 0; transform: translateY(28px); transition: opacity .7s ease, transform .7s ease; }
 .reveal.reveal-left { transform: translateX(-36px); }
-.reveal.reveal-right { transform: translateX(36px); }
 .reveal.is-visible { opacity: 1; transform: none; }
 
 .card-hover { transition: transform .2s ease, border-color .2s ease; }
