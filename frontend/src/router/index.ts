@@ -6,6 +6,8 @@ export const router = createRouter({ history: createWebHistory(), routes: [
   { path: '/', name: 'landing', component: P('landing/LandingPage') },
   { path: '/', component: () => import('@/layouts/AuthLayout.vue'), children: [
     { path: 'login', name: 'login', component: P('auth/LoginPage') } ] },
+  // public page: a beneficiary opens the emailed invitation link here (no login needed)
+  { path: '/accept-invite', name: 'accept-invite', component: P('auth/AcceptInvitePage') },
   // email flows are gone: wallet is the only way in
   { path: '/register', redirect: '/login' },
   { path: '/forgot-password', redirect: '/login' },

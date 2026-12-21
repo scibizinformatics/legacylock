@@ -9,6 +9,9 @@ const signingIn = ref(false)
 const loginError = ref<string | null>(null)
 let scope: ReturnType<typeof effectScope> | null = null
 
+// true on a phone or tablet: the QR code can't be scanned by the same device
+const isMobile = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+
 // Connect Paytaca (WizardConnect) -> sign in -> go to the dashboard
 export function useWalletLogin() {
   const auth = useAuthStore()
@@ -50,15 +53,33 @@ export function useWalletLogin() {
     })
   }
 
+  // Phone: open the Paytaca app through the wiz:// link (deep link).
+  // If the link isn't ready yet, wait for it, then open it.
+  function openWallet() {
+    const go = () => {
+      const link = wallet.uri.value
+      if (link) window.location.href = link
+    }
+    if (wallet.uri.value) return go()
+    const stop = watch(wallet.uri, (u) => {
+      if (u) {
+        stop()
+        go()
+      }
+    })
+  }
+
   function start() {
     loginError.value = null
     const state = wallet.state.value
     if (wallet.address.value && state === 'connected') {
       signIn(wallet.address.value) // also used for retry
-    } else if (state === 'idle' || state === 'disconnected') {
-      wallet.connect()
+      return
     }
-    // if connecting/reconnecting, just wait: the watcher signs in when connected
+    if (state === 'idle' || state === 'disconnected') wallet.connect()
+    // if already connecting (prewarmed), the session is ready: just open the wallet on a phone.
+    // after the user approves in Paytaca and comes back, the watcher above signs in.
+    if (isMobile()) openWallet()
   }
 
   function cancel() {
@@ -78,6 +99,7 @@ export function useWalletLogin() {
     cancel,
     busy,
     error,
+    isMobile: isMobile(),
     state: wallet.state,
     uri: wallet.uri,
     qrUri: wallet.qrUri,
