@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { WizardConnectQRDialog } from '@paytaca/wizardconnect-vue'
+import { copyToClipboard } from 'quasar'
+import QRCode from 'qrcode'
 import { useAuthStore } from '@/stores'
 import { useWallet } from '@/composables/useWallet'
 
@@ -22,6 +23,23 @@ const err = computed(() => walletError.value ?? '')
 // QR dialog: only open it when the user clicks Connect/Reconnect,
 // not on silent background reconnects
 const showQr = ref(false)
+const qrImage = ref('')
+const copied = ref(false)
+const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+
+watch(
+  qrUri,
+  async (value) => {
+    copied.value = false
+    qrImage.value = value ? await QRCode.toDataURL(value, { width: 260, margin: 2 }) : ''
+  },
+  { immediate: true },
+)
+
+async function copyLink() {
+  await copyToClipboard(uri.value)
+  copied.value = true
+}
 
 function startConnect() {
   showQr.value = true
@@ -53,8 +71,8 @@ watch(
   { deep: true },
 )
 
-function logout() {
-  disconnect()
+async function logout() {
+  await disconnect()
   auth.logout()
   router.push('/login')
 }
@@ -106,14 +124,30 @@ function logout() {
       <q-btn v-else no-caps outline label="Disconnect" @click="disconnect()" />
     </div>
 
-    <WizardConnectQRDialog
-      :show="showQr && state === 'connecting'"
-      :uri="uri ?? ''"
-      :qrUri="qrUri ?? ''"
-      :onClose="closeQr"
-      title="Connect Paytaca wallet"
-      subtitle="Scan this QR code with the Paytaca app"
-    />
+    <q-dialog :model-value="showQr && state === 'connecting'" persistent backdrop-filter="blur(6px)">
+      <q-card class="wc-card">
+        <div class="ll-grad wc-head text-white">
+          <q-icon name="account_balance_wallet" size="32px" />
+          <div class="text-h6">Connect Paytaca wallet</div>
+          <div class="text-caption">Scan this QR code with the Paytaca app</div>
+          <q-btn flat round dense icon="close" aria-label="Cancel" class="wc-close" @click="closeQr" />
+        </div>
+
+        <q-card-section class="column items-center q-gutter-y-md">
+          <div class="wc-qr">
+            <img v-if="qrImage" :src="qrImage" alt="WizardConnect QR code" />
+            <q-spinner v-else size="48px" color="primary" />
+          </div>
+
+          <div v-if="uri" class="wc-link full-width">
+            <span class="ellipsis">{{ uri }}</span>
+            <q-btn flat round dense :icon="copied ? 'check' : 'content_copy'" aria-label="Copy link" @click="copyLink" />
+          </div>
+
+          <q-btn v-if="isMobile && uri" no-caps unelevated label="Open Paytaca" icon="open_in_new" :href="uri" class="ll-grad text-white full-width" />
+        </q-card-section>
+      </q-card>
+    </q-dialog>
 
     <div class="ll-card space-y-2 p-5">
       <div class="font-semibold">Notification preferences</div>
@@ -132,3 +166,13 @@ function logout() {
     </div>
   </div>
 </template>
+
+<style scoped>
+.wc-card { width: 340px; max-width: 92vw; border-radius: 20px; overflow: hidden; background: #111731; color: #fff; border: 1px solid rgba(255, 255, 255, 0.1); }
+.wc-head { position: relative; text-align: center; padding: 20px 40px 16px; }
+.wc-close { position: absolute; top: 8px; right: 8px; }
+.wc-qr { display: grid; place-items: center; width: 260px; height: 260px; max-width: 100%; padding: 10px; background: #fff; border-radius: 16px; }
+.wc-qr img { width: 100%; }
+.wc-link { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px 6px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.07); font: 12px monospace; }
+.wc-link span { flex: 1; min-width: 0; }
+</style>

@@ -36,8 +36,10 @@ const get = <T>(u: string) => http.get<T>(u).then((r) => r.data)
 export const authApi = {
   login: (b: { email: string; password: string }) => http.post<{ token: string; user: User }>('/auth/login', b).then((r) => r.data),
   register: (b: { name: string; email: string; password: string }) => http.post<{ token: string; user: User }>('/auth/register', b).then((r) => r.data),
-  // sign in (or create the account) with a connected wallet address
-  walletLogin: (b: { address: string }) => http.post<{ token: string; user: User }>('/auth/wallet', b).then((r) => r.data),
+  // get a single-use nonce for the wallet to sign
+  walletNonce: (b: { address: string }) => http.post<{ nonce: string }>('/auth/wallet/nonce', b).then((r) => r.data),
+  // sign in (or create the account) with a signed message from the wallet
+  walletLogin: (b: { address: string; message: string; signature: string; nonce: string }) => http.post<{ token: string; user: User }>('/auth/wallet', b).then((r) => r.data),
   forgot: (email: string) => http.post('/auth/forgot-password', { email }),
   reset: (token: string, password: string) => http.post('/auth/reset-password', { token, password }),
   verifyEmail: (token: string) => http.post('/auth/verify-email', { token }),

@@ -1,163 +1,155 @@
-// src/composables/useWallet.ts
-import { computed, effectScope, ref, watch } from 'vue'
-import { useWizardConnect } from '@paytaca/wizardconnect-vue'
+import { computed, ref, shallowRef } from 'vue'
 import { publicKeyToP2pkhCashAddress } from '@bitauth/libauth'
+import {
+  initiateDappRelay,
+  type DappRelayResult,
+} from '@wizardconnect/core'
+import {
+  DappConnectionManager,
+  clearSession,
+  loadSession,
+} from '@wizardconnect/dapp'
 
-// set to false once the connection works
 const DEBUG = true
 
-// 'bitcoincash' = mainnet, 'bchtest' = chipnet/testnet
 const PREFIX = (import.meta.env.VITE_BCH_PREFIX ?? 'bitcoincash') as
   | 'bitcoincash'
   | 'bchtest'
   | 'bchreg'
-const RECEIVE = 0 // BCH convention: 0 = receive, 1 = change
+const RECEIVE = 0 
 
-// auto-retry when the key exchange times out (slow relay, late wallet reply)
-const MAX_RETRIES = 2
-const RETRY_DELAY_MS = 400
+type WalletState = 'idle' | 'connecting' | 'connected' | 'disconnected'
 
-function create() {
-  const address = ref<string | null>(null)
-  const localError = ref<string | null>(null)
-  const retrying = ref(false)
-  let retries = 0
+const manager = shallowRef<DappConnectionManager | null>(null)
+const relay = shallowRef<DappRelayResult | null>(null)
+const state = ref<WalletState>('idle')
+const address = ref<string | null>(null)
+const walletName = ref<string | null>(null)
+const uri = ref('')
+const qrUri = ref('')
+const error = ref<string | null>(null)
 
-  const wc = useWizardConnect({
-    dappName: 'LegacyLock',
-    dappIcon: `${window.location.origin}${import.meta.env.BASE_URL}favicon.ico`, // use your real icon URL
-  })
+function log(...args: unknown[]) {
+  if (DEBUG) console.log('[wc]', ...args)
+}
 
-  if (DEBUG) {
-    watch(wc.state, (s) => console.log('[wc] state:', s), { immediate: true })
-    watch(wc.error, (e) => {
-      if (e) console.error('[wc] error:', e)
+function deriveAddress(mgr: DappConnectionManager) {
+  const pubkey = mgr.getPubkey(RECEIVE, 0n)
+  if (!pubkey) return
+  address.value = publicKeyToP2pkhCashAddress({
+    publicKey: pubkey,
+    prefix: PREFIX,
+  }).address
+  walletName.value = mgr.walletName
+  state.value = 'connected'
+  log('address:', address.value)
+}
+
+function teardown(next: WalletState) {
+  const oldManager = manager.value
+  const oldRelay = relay.value
+  manager.value = null
+  relay.value = null
+  address.value = null
+  walletName.value = null
+  uri.value = ''
+  qrUri.value = ''
+  state.value = next
+  void oldManager?.destroy().finally(() => oldRelay?.cleanup())
+}
+
+function connect() {
+  if (state.value === 'connecting' || state.value === 'connected') {
+    log('connect ignored, state is', state.value)
+    return
+  }
+  teardown('connecting')
+  error.value = null
+
+  const stored = loadSession()
+  const saved = stored?.walletPublicKey && stored.paths?.length ? stored : null
+  if (!saved) clearSession()
+
+  try {
+    const mgr = new DappConnectionManager(
+      'LegacyLock',
+      // use your real icon URL
+      `${window.location.origin}${import.meta.env.BASE_URL}favicon.ico`,
+    )
+
+    mgr.on('walletready', () => {
+      if (manager.value !== mgr) return
+      log('wallet ready')
+      deriveAddress(mgr)
     })
+    mgr.on('disconnect', (reason, message) => {
+      if (manager.value !== mgr) return
+      log('disconnect:', reason, message)
+      mgr.clearStoredSession()
+      teardown('disconnected')
+    })
+    mgr.on('messagereceived', (m) => log('received:', m.action))
+    mgr.on('messagesent', (m) => log('sent:', m.action))
+
+    const r = initiateDappRelay(
+      ({ client, status }) => {
+        log('relay:', status.status, status.error ?? '')
+        mgr.updateConnection(client, status)
+        if (saved && status.status === 'connected') {
+          queueMicrotask(() => {
+            if (manager.value === mgr && !address.value) deriveAddress(mgr)
+          })
+        }
+      },
+      saved?.walletPublicKey
+        ? {
+            existingCredentials: {
+              privateKey: saved.privateKey,
+              secret: saved.secret,
+              walletPublicKey: saved.walletPublicKey,
+            },
+          }
+        : undefined,
+    )
+    manager.value = mgr
+    relay.value = r
+    mgr.attachRelay(r)
+    uri.value = r.uri
+    qrUri.value = r.qrUri
+  } catch (e) {
+    clearSession()
+    teardown('idle')
+    error.value = e instanceof Error ? e.message : 'Could not connect wallet.'
   }
+}
 
-  function deriveAddress(m: any, why = '') {
-    if (!m) return
-    const has = m.hasPath(RECEIVE)
-    if (DEBUG) console.log('[wc] derive', why, '| hasPath:', has)
-    if (!has) return
-    const pubkey = m.getPubkey(RECEIVE, 0n)
-    if (DEBUG) console.log('[wc] pubkey:', pubkey ? 'ok' : 'missing')
-    if (!pubkey) return
-    address.value = publicKeyToP2pkhCashAddress({
-      publicKey: pubkey,
-      prefix: PREFIX,
-    }).address
-    if (DEBUG) console.log('[wc] address:', address.value)
+function prewarm() {
+  connect()
+}
+
+async function disconnect() {
+  const mgr = manager.value
+  if (!mgr) return
+  mgr.clearStoredSession()
+  try {
+    if (address.value) await mgr.sendDisconnect('user logged out')
+  } catch (e) {
+    log('disconnect message not sent:', e)
   }
+  if (manager.value === mgr) teardown('idle')
+}
 
-  // attach listeners once per manager
-  const seen = new WeakSet<object>()
-  watch(
-    wc.manager,
-    (m: any) => {
-      if (!m || seen.has(m)) return
-      seen.add(m)
-      if (DEBUG) {
-        console.log('[wc] manager created')
-        m.addListener('messagereceived', (x: any) =>
-          console.log('[wc] received:', x?.action),
-        )
-        m.addListener('messagesent', (x: any) =>
-          console.log('[wc] sent:', x?.action),
-        )
-        m.addListener('reconnecting', () => console.log('[wc] reconnecting'))
-      }
-      m.addListener('walletready', () => deriveAddress(m, 'walletready'))
-      m.addListener('disconnect', (reason: unknown, message?: string) => {
-        if (DEBUG) console.log('[wc] disconnect:', reason, message)
-        address.value = null
-      })
-      deriveAddress(m, 'manager ready') // a restored session may already have the xpub
-    },
-    { immediate: true },
-  )
+async function signLogin(nonce: string) {
+  if (!address.value) throw new Error('Wallet not connected')
+  // must match the backend
+  const message = `Sign in to LegacyLock\nNonce: ${nonce}`
+  return { address: address.value, message, signature: '' }
+}
 
-  watch(wc.state, (s) => {
-    if (s === 'connected') {
-      retries = 0
-      retrying.value = false
-      localError.value = null
-      deriveAddress(wc.manager.value, 'state connected')
-    }
-    if (s === 'idle' || s === 'disconnected') address.value = null
-  })
+const connecting = computed(() => state.value === 'connecting')
+const connected = computed(() => !!address.value)
 
-  // retry automatically on key exchange timeout instead of showing an error
-  watch(wc.error, (e: any) => {
-    if (!e) return
-    const msg = String(e?.message ?? e)
-    if (!/timed out|timeout/i.test(msg)) return
-    if (retries >= MAX_RETRIES) {
-      retrying.value = false
-      return
-    }
-    retries++
-    retrying.value = true
-    if (DEBUG) console.log(`[wc] timeout, retry ${retries}/${MAX_RETRIES}`)
-    try {
-      wc.disconnect()
-    } catch {
-      // already closing, safe to ignore
-    }
-    setTimeout(() => {
-      retrying.value = false
-      try {
-        wc.connect()
-      } catch (err: any) {
-        localError.value = err?.message ?? 'Could not connect wallet.'
-      }
-    }, RETRY_DELAY_MS)
-  })
-
-  // hide the timeout error while a retry is in progress
-  const error = computed(() =>
-    retrying.value ? null : (localError.value ?? wc.error.value ?? null),
-  )
-  const connecting = computed(
-    () => retrying.value || wc.state.value === 'connecting',
-  )
-  const connected = computed(() => !!address.value)
-
-  function connect() {
-    // don't start a second session while one is starting or active
-    if (wc.state.value === 'connecting' || wc.state.value === 'connected') {
-      if (DEBUG) console.log('[wc] connect ignored, state is', wc.state.value)
-      return
-    }
-    localError.value = null
-    retries = 0
-    try {
-      wc.connect()
-    } catch (e: any) {
-      localError.value = e?.message ?? 'Could not connect wallet.'
-    }
-  }
-
-  // call when the login page opens, so the session and relays are ready
-  // before the user scans (QR is created once and reused)
-  function prewarm() {
-    if (wc.state.value === 'idle' || wc.state.value === 'disconnected') connect()
-  }
-
-  function disconnect() {
-    address.value = null
-    retries = 0
-    retrying.value = false
-    // nothing to close if there's no active session
-    if (wc.state.value === 'idle' || wc.state.value === 'disconnected') return
-    try {
-      wc.disconnect()
-    } catch (e) {
-      // socket may already be closing, safe to ignore
-      if (DEBUG) console.warn('[wc] disconnect ignored:', e)
-    }
-  }
-
+export function useWallet() {
   return {
     address,
     error,
@@ -166,16 +158,10 @@ function create() {
     connect,
     prewarm,
     disconnect,
-    state: wc.state,
-    uri: wc.uri,
-    qrUri: wc.qrUri,
-    walletName: wc.walletName,
+    signLogin,
+    state,
+    uri,
+    qrUri,
+    walletName,
   }
-}
-
-// one shared connection for the whole app
-let shared: ReturnType<typeof create> | null = null
-export function useWallet() {
-  if (!shared) shared = effectScope(true).run(create)!
-  return shared
 }

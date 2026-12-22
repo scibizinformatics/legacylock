@@ -3,6 +3,7 @@
 import { onMounted, onUnmounted, ref, type Directive } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores'
+import LandingHero from '@/components/LandingHero.vue'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -105,9 +106,9 @@ const faqs = [
       <div class="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between">
         <router-link to="/" class="text-xl font-extrabold flex items-center gap-2 text-white no-underline"><q-icon name="lock" class="text-accent-violet" /> LegacyLock</router-link>
         <nav class="flex items-center gap-2">
-          <a href="#how" class="hidden md:inline px-3 text-sm opacity-80 hover:opacity-100">How it works</a>
-          <a href="#security" class="hidden md:inline px-3 text-sm opacity-80 hover:opacity-100">Security</a>
-          <a href="#faq" class="hidden md:inline px-3 text-sm opacity-80 hover:opacity-100">FAQ</a>
+          <a href="#how" class="gt-sm px-3 text-sm opacity-80 hover:opacity-100">How it works</a>
+          <a href="#security" class="gt-sm px-3 text-sm opacity-80 hover:opacity-100">Security</a>
+          <a href="#faq" class="gt-sm px-3 text-sm opacity-80 hover:opacity-100">FAQ</a>
           <q-btn v-if="auth.isAuthenticated" no-caps label="Go to dashboard" to="/app/dashboard" class="ll-grad text-white" />
           <q-btn v-else no-caps label="Connect wallet" class="ll-grad text-white" @click="goLogin()" />
         </nav>
@@ -115,17 +116,8 @@ const faqs = [
     </header>
 
     <main class="relative">
-      <!-- hero (centered, no vault card) -->
-      <section class="max-w-3xl mx-auto px-4 pt-20 pb-24 text-center">
-        <div v-reveal class="chip">Built on Bitcoin Cash</div>
-        <h1 v-reveal="100" class="mt-5 text-4xl md:text-6xl font-extrabold leading-tight">Your digital legacy, released only when your conditions are met.</h1>
-        <p v-reveal="200" class="mt-5 text-lg opacity-75 max-w-2xl mx-auto">Set aside assets for the people you choose, and decide exactly when and how they get access. Nothing moves early.</p>
-        <div v-reveal="300" class="mt-8 flex flex-wrap justify-center gap-3">
-          <q-btn v-if="auth.isAuthenticated" no-caps size="lg" label="Go to dashboard" to="/app/dashboard" class="ll-grad text-white" />
-          <q-btn v-else no-caps size="lg" label="Connect Paytaca wallet" icon="account_balance_wallet" class="ll-grad text-white" @click="goLogin()" />
-          <q-btn no-caps size="lg" outline label="See how it works" href="#how" />
-        </div>
-      </section>
+      <!-- hero with 3D vault -->
+      <LandingHero />
 
       <!-- features: stagger in as they enter -->
       <section class="max-w-5xl mx-auto px-4 pb-16" aria-labelledby="features-h">
@@ -234,9 +226,6 @@ const faqs = [
   transform: translateY(calc(var(--sy) * .25px)); }
 .blob-b { width: 320px; height: 320px; right: -100px; top: 480px; background: #7c3aed;
   transform: translateY(calc(var(--sy) * -.12px)); }
-
-.chip { display: inline-block; font-size: 13px; font-weight: 700; color: #b9c8ff;
-  border: 1px solid #34457f; border-radius: 999px; padding: 6px 14px; background: #0f1736; }
 
 /* closing call to action */
 .cta { border-radius: 24px; padding: 48px 24px; background: linear-gradient(135deg, #1d3a8a, #5b21b6); }

@@ -52,7 +52,7 @@ function out() {
         >
           <span class="inline-block h-2 w-2 rounded-full" :class="shortAddress ? 'bg-emerald-400' : 'bg-amber-400'" />
           <q-icon name="account_balance_wallet" size="16px" />
-          <span class="hidden sm:inline">{{ shortAddress ?? 'Wallet not connected' }}</span>
+          <span class="gt-xs">{{ shortAddress ? `Paytaca · ${shortAddress}` : 'Wallet not connected' }}</span>
         </router-link>
 
         <q-btn flat dense icon="logout" aria-label="Log out" @click="out">

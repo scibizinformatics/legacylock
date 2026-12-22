@@ -1,18 +1,15 @@
-// src/composables/useWalletLogin.ts
 import { computed, effectScope, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores'
 import { useWallet } from '@/composables/useWallet'
 
-// shared across the whole app (outside the function on purpose)
+
 const signingIn = ref(false)
 const loginError = ref<string | null>(null)
 let scope: ReturnType<typeof effectScope> | null = null
 
-// true on a phone or tablet: the QR code can't be scanned by the same device
 const isMobile = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
 
-// Connect Paytaca (WizardConnect) -> sign in -> go to the dashboard
 export function useWalletLogin() {
   const auth = useAuthStore()
   const router = useRouter()
@@ -23,10 +20,10 @@ export function useWalletLogin() {
     signingIn.value = true
     loginError.value = null
     try {
-      await auth.loginWithWallet(addr)
+      await auth.loginWithWallet(addr, wallet.signLogin)
       router.push('/app/dashboard')
     } catch (e: any) {
-      // keep the wallet session alive so the real error can be seen and retried
+      if (wallet.state.value !== 'connected') return 
       console.error('[login] failed:', e?.status ?? e?.response?.status, e?.response?.data ?? e)
       loginError.value =
         e?.response?.data?.detail ??
@@ -38,8 +35,6 @@ export function useWalletLogin() {
     }
   }
 
-  // one watcher for the whole app. It lives in its own scope, so it
-  // survives when the page that created it unmounts.
   if (!scope) {
     scope = effectScope(true)
     scope.run(() => {
@@ -53,8 +48,6 @@ export function useWalletLogin() {
     })
   }
 
-  // Phone: open the Paytaca app through the wiz:// link (deep link).
-  // If the link isn't ready yet, wait for it, then open it.
   function openWallet() {
     const go = () => {
       const link = wallet.uri.value
@@ -73,12 +66,10 @@ export function useWalletLogin() {
     loginError.value = null
     const state = wallet.state.value
     if (wallet.address.value && state === 'connected') {
-      signIn(wallet.address.value) // also used for retry
+      signIn(wallet.address.value) 
       return
     }
     if (state === 'idle' || state === 'disconnected') wallet.connect()
-    // if already connecting (prewarmed), the session is ready: just open the wallet on a phone.
-    // after the user approves in Paytaca and comes back, the watcher above signs in.
     if (isMobile()) openWallet()
   }
 
@@ -98,6 +89,7 @@ export function useWalletLogin() {
     start,
     cancel,
     busy,
+    signingIn,
     error,
     isMobile: isMobile(),
     state: wallet.state,
