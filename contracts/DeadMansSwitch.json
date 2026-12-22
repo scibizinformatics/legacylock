@@ -1,0 +1,202 @@
+{
+  "contractName": "DeadMansSwitch",
+  "constructorInputs": [
+    {
+      "name": "ownerPk",
+      "type": "pubkey"
+    },
+    {
+      "name": "beneficiaryPkh",
+      "type": "bytes20"
+    },
+    {
+      "name": "inactivityPeriod",
+      "type": "int"
+    },
+    {
+      "name": "releaseAmount",
+      "type": "int"
+    },
+    {
+      "name": "recoveryPkh",
+      "type": "bytes20"
+    }
+  ],
+  "abi": [
+    {
+      "name": "checkIn",
+      "inputs": [
+        {
+          "name": "ownerSig",
+          "type": "sig"
+        }
+      ]
+    },
+    {
+      "name": "claim",
+      "inputs": [
+        {
+          "name": "beneficiarySig",
+          "type": "sig"
+        },
+        {
+          "name": "beneficiaryPk",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "recover",
+      "inputs": [
+        {
+          "name": "ownerSig",
+          "type": "sig"
+        }
+      ]
+    }
+  ],
+  "bytecode": "OP_5 OP_PICK OP_0 OP_NUMEQUAL OP_IF OP_ROT OP_0 OP_GREATERTHAN OP_VERIFY OP_ROT 2202 OP_GREATERTHANOREQUAL OP_VERIFY OP_4 OP_ROLL OP_SWAP OP_CHECKSIGVERIFY OP_TXINPUTCOUNT OP_1 OP_NUMEQUALVERIFY OP_TXOUTPUTCOUNT OP_1 OP_NUMEQUALVERIFY e803 OP_INPUTINDEX OP_UTXOVALUE OP_2DUP OP_SWAP 2202 OP_ADD OP_GREATERTHANOREQUAL OP_VERIFY OP_0 OP_OUTPUTBYTECODE OP_INPUTINDEX OP_UTXOBYTECODE OP_EQUALVERIFY OP_0 OP_OUTPUTVALUE OP_SWAP OP_ROT OP_SUB OP_GREATERTHANOREQUAL OP_NIP OP_NIP OP_NIP OP_ELSE OP_5 OP_PICK OP_1 OP_NUMEQUAL OP_IF OP_2 OP_PICK OP_0 OP_GREATERTHAN OP_VERIFY OP_3 OP_PICK 2202 OP_GREATERTHANOREQUAL OP_VERIFY OP_ROT OP_CHECKSEQUENCEVERIFY OP_DROP OP_6 OP_PICK OP_HASH160 OP_2 OP_PICK OP_EQUALVERIFY OP_5 OP_ROLL OP_6 OP_ROLL OP_CHECKSIGVERIFY OP_TXINPUTCOUNT OP_1 OP_NUMEQUALVERIFY 76a914 OP_ROT OP_CAT 88ac OP_CAT e803 OP_INPUTINDEX OP_UTXOVALUE OP_2DUP OP_SWAP 2202 OP_ADD OP_GREATERTHANOREQUAL OP_VERIFY OP_DUP OP_5 OP_PICK OP_3 OP_PICK OP_ADD 2202 OP_ADD OP_GREATERTHANOREQUAL OP_IF OP_TXOUTPUTCOUNT OP_2 OP_NUMEQUALVERIFY OP_0 OP_OUTPUTBYTECODE OP_3 OP_PICK OP_EQUALVERIFY OP_0 OP_OUTPUTVALUE OP_5 OP_PICK OP_NUMEQUALVERIFY OP_1 OP_OUTPUTBYTECODE OP_INPUTINDEX OP_UTXOBYTECODE OP_EQUALVERIFY OP_1 OP_OUTPUTVALUE OP_OVER OP_6 OP_PICK OP_SUB OP_3 OP_PICK OP_SUB OP_GREATERTHANOREQUAL OP_VERIFY OP_ELSE OP_TXOUTPUTCOUNT OP_1 OP_NUMEQUALVERIFY OP_0 OP_OUTPUTBYTECODE OP_3 OP_PICK OP_EQUALVERIFY OP_DUP OP_5 OP_PICK OP_3 OP_PICK OP_ADD OP_GREATERTHANOREQUAL OP_IF OP_0 OP_OUTPUTVALUE OP_5 OP_PICK OP_NUMEQUALVERIFY OP_ELSE OP_0 OP_OUTPUTVALUE OP_OVER OP_3 OP_PICK OP_SUB OP_NUMEQUALVERIFY OP_ENDIF OP_ENDIF OP_2DROP OP_2DROP OP_2DROP OP_DROP OP_1 OP_ELSE OP_5 OP_ROLL OP_2 OP_NUMEQUALVERIFY OP_4 OP_PICK 0000000000000000000000000000000000000000 OP_EQUAL OP_NOT OP_VERIFY OP_5 OP_ROLL OP_SWAP OP_CHECKSIGVERIFY OP_TXINPUTCOUNT OP_1 OP_NUMEQUALVERIFY OP_TXOUTPUTCOUNT OP_1 OP_NUMEQUALVERIFY e803 OP_INPUTINDEX OP_UTXOVALUE OP_2DUP OP_SWAP 2202 OP_ADD OP_GREATERTHANOREQUAL OP_VERIFY 76a914 OP_6 OP_ROLL OP_CAT 88ac OP_CAT OP_0 OP_OUTPUTBYTECODE OP_EQUALVERIFY OP_0 OP_OUTPUTVALUE OP_SWAP OP_ROT OP_SUB OP_GREATERTHANOREQUAL OP_NIP OP_NIP OP_NIP OP_ENDIF OP_ENDIF",
+  "source": "pragma cashscript ^0.13.0;\n\n// Dead Man's Switch Contract\n// Adapted from Licho's Mecenas covenant pattern for BCH Chipnet.\n//\n// Constructor Parameters:\n//   - ownerPk: Owner's compressed public key (authorizes check-ins and optional recovery)\n//   - beneficiaryPkh: Designated beneficiary's 20-byte public key hash\n//   - inactivityPeriod: Required inactivity period in BCH block units\n//   - releaseAmount: Amount (in satoshis) released to beneficiary per claim\n//   - recoveryPkh: Optional 20-byte recovery public key hash (0x00..00 if unconfigured)\ncontract DeadMansSwitch(\n    pubkey ownerPk,\n    bytes20 beneficiaryPkh,\n    int inactivityPeriod,\n    int releaseAmount,\n    bytes20 recoveryPkh\n) {\n    // 1. Owner Check-In / Activity Confirmation\n    // Resets the relative timelock (this.age) by recreating the contract UTXO\n    // with its remaining balance preserved minus a bounded miner fee.\n    function checkIn(sig ownerSig) {\n        require(inactivityPeriod > 0);\n        require(releaseAmount >= 546);\n        require(checkSig(ownerSig, ownerPk));\n\n        require(tx.inputs.length == 1);\n        require(tx.outputs.length == 1);\n\n        int fee = 1000;\n        int inputValue = tx.inputs[this.activeInputIndex].value;\n        require(inputValue >= fee + 546);\n\n        require(\n            tx.outputs[0].lockingBytecode ==\n                tx.inputs[this.activeInputIndex].lockingBytecode\n        );\n        require(tx.outputs[0].value >= inputValue - fee);\n    }\n\n    // 2. Beneficiary Claim / Fund Release\n    // Enforces `this.age >= inactivityPeriod`, verifies the beneficiary's PKH and\n    // signature, releases `releaseAmount` to `beneficiaryPkh`, and returns any\n    // remaining balance >= dust to the same contract to reset the waiting period.\n    function claim(sig beneficiarySig, pubkey beneficiaryPk) {\n        require(inactivityPeriod > 0);\n        require(releaseAmount >= 546);\n        require(this.age >= inactivityPeriod);\n\n        require(hash160(beneficiaryPk) == beneficiaryPkh);\n        require(checkSig(beneficiarySig, beneficiaryPk));\n\n        require(tx.inputs.length == 1);\n\n        bytes25 beneficiaryLock = new LockingBytecodeP2PKH(beneficiaryPkh);\n        int fee = 1000;\n        int inputValue = tx.inputs[this.activeInputIndex].value;\n        require(inputValue >= fee + 546);\n\n        if (inputValue >= releaseAmount + fee + 546) {\n            require(tx.outputs.length == 2);\n            require(tx.outputs[0].lockingBytecode == beneficiaryLock);\n            require(tx.outputs[0].value == releaseAmount);\n\n            require(\n                tx.outputs[1].lockingBytecode ==\n                    tx.inputs[this.activeInputIndex].lockingBytecode\n            );\n            require(tx.outputs[1].value >= inputValue - releaseAmount - fee);\n        } else {\n            require(tx.outputs.length == 1);\n            require(tx.outputs[0].lockingBytecode == beneficiaryLock);\n\n            if (inputValue >= releaseAmount + fee) {\n                require(tx.outputs[0].value == releaseAmount);\n            } else {\n                require(tx.outputs[0].value == inputValue - fee);\n            }\n        }\n    }\n\n    // 3. Optional Owner Recovery\n    // Enabled only when a non-zero `recoveryPkh` is configured.\n    function recover(sig ownerSig) {\n        require(recoveryPkh != 0x0000000000000000000000000000000000000000);\n        require(checkSig(ownerSig, ownerPk));\n\n        require(tx.inputs.length == 1);\n        require(tx.outputs.length == 1);\n\n        int fee = 1000;\n        int inputValue = tx.inputs[this.activeInputIndex].value;\n        require(inputValue >= fee + 546);\n\n        bytes25 recoveryLock = new LockingBytecodeP2PKH(recoveryPkh);\n        require(tx.outputs[0].lockingBytecode == recoveryLock);\n        require(tx.outputs[0].value >= inputValue - fee);\n    }\n}\n",
+  "fingerprint": "014aa3db7663e2d13403b9ddbc9b13e108ec7ad397d6816984fb54562c8f5107",
+  "debug": {
+    "bytecode": "5579009c637b00a0697b022202a269547a7cadc3519dc4519d02e803c0c66e7c02220293a26900cdc0c78800cc7c7b94a2777777675579519c63527900a0695379022202a2697bb2755679a9527988557a567aadc3519d0376a9147b7e0288ac7e02e803c0c66e7c02220293a26976557953799302220293a263c4529d00cd53798800cc55799d51cdc0c78851cc78567994537994a26967c4519d00cd537988765579537993a26300cc55799d6700cc785379949d68686d6d6d755167557a529d5479140000000000000000000000000000000000000000879169557a7cadc3519dc4519d02e803c0c66e7c02220293a2690376a914567a7e0288ac7e00cd8800cc7c7b94a27777776868",
+    "sourceMap": "22:4:39:5;;;;;23:16:23:32;:35::36;:16:::1;:8::38;24:16:24:29:0;:33::36;:16:::1;:8::38;25:25:25:33:0;;:35::42;:8::45:1;27:16:27:32:0;:36::37;:8::39:1;28:16:28:33:0;:37::38;:8::40:1;30:18:30:22:0;31:35:31:56;:25::63:1;32:16:32:33:0;;:36::39;:30:::1;:16;:8::41;35:23:35:24:0;:12::41:1;36:26:36:47:0;:16::64:1;34:8:37:10;38:27:38:28:0;:16::35:1;:39::49:0;:52::55;:39:::1;:8::57;22:35:39:5;;;:4;45::80::0;;;;;46:16:46:32;;:35::36;:16:::1;:8::38;47:16:47:29:0;;:33::36;:16:::1;:8::38;48:28:48:44:0;:8::46:1;;50:24:50:37:0;;:16::38:1;:42::56:0;;:8::58:1;51:25:51:39:0;;:41::54;;:8::57:1;53:16:53:32:0;:36::37;:8::39:1;55:34:55:74:0;:59::73;:34::74:1;;;56:18:56:22:0;57:35:57:56;:25::63:1;58:16:58:33:0;;:36::39;:30:::1;:16;:8::41;60:12:60:22:0;:26::39;;:42::45;;:26:::1;:48::51:0;:26:::1;:12;:53:70:9:0;61:20:61:37;:41::42;:12::44:1;62:31:62:32:0;:20::49:1;:53::68:0;;:12::70:1;63:31:63:32:0;:20::39:1;:43::56:0;;:12::58:1;66:27:66:28:0;:16::45:1;67:30:67:51:0;:20::68:1;65:12:68:14;69:31:69:32:0;:20::39:1;:43::53:0;:56::69;;:43:::1;:72::75:0;;:43:::1;:20;:12::77;70:15:79:9:0;71:20:71:37;:41::42;:12::44:1;72:31:72:32:0;:20::49:1;:53::68:0;;:12::70:1;74:16:74:26:0;:30::43;;:46::49;;:30:::1;:16;:51:76:13:0;75:35:75:36;:24::43:1;:47::60:0;;:16::62:1;76:19:78:13:0;77:35:77:36;:24::43:1;:47::57:0;:60::63;;:47:::1;:16::65;76:19:78:13;70:15:79:9;45:61:80:5;;;;;:4;84::98::0;;;;85:16:85:27;;:31::73;:16:::1;;:8::75;86:25:86:33:0;;:35::42;:8::45:1;88:16:88:32:0;:36::37;:8::39:1;89:16:89:33:0;:37::38;:8::40:1;91:18:91:22:0;92:35:92:56;:25::63:1;93:16:93:33:0;;:36::39;:30:::1;:16;:8::41;95:31:95:68:0;:56::67;;:31::68:1;;;96:27:96:28:0;:16::45:1;:8::63;97:27:97:28:0;:16::35:1;:39::49:0;:52::55;:39:::1;:8::57;84:35:98:5;;;12:0:99:1;",
+    "logs": [],
+    "requires": [
+      {
+        "ip": 13,
+        "line": 23
+      },
+      {
+        "ip": 17,
+        "line": 24
+      },
+      {
+        "ip": 21,
+        "line": 25
+      },
+      {
+        "ip": 24,
+        "line": 27
+      },
+      {
+        "ip": 27,
+        "line": 28
+      },
+      {
+        "ip": 36,
+        "line": 32
+      },
+      {
+        "ip": 41,
+        "line": 34
+      },
+      {
+        "ip": 48,
+        "line": 38
+      },
+      {
+        "ip": 61,
+        "line": 46
+      },
+      {
+        "ip": 66,
+        "line": 47
+      },
+      {
+        "ip": 68,
+        "line": 48
+      },
+      {
+        "ip": 75,
+        "line": 50
+      },
+      {
+        "ip": 80,
+        "line": 51
+      },
+      {
+        "ip": 83,
+        "line": 53
+      },
+      {
+        "ip": 97,
+        "line": 58
+      },
+      {
+        "ip": 110,
+        "line": 61
+      },
+      {
+        "ip": 115,
+        "line": 62
+      },
+      {
+        "ip": 120,
+        "line": 63
+      },
+      {
+        "ip": 125,
+        "line": 65
+      },
+      {
+        "ip": 136,
+        "line": 69
+      },
+      {
+        "ip": 140,
+        "line": 71
+      },
+      {
+        "ip": 145,
+        "line": 72
+      },
+      {
+        "ip": 158,
+        "line": 75
+      },
+      {
+        "ip": 166,
+        "line": 77
+      },
+      {
+        "ip": 184,
+        "line": 85
+      },
+      {
+        "ip": 188,
+        "line": 86
+      },
+      {
+        "ip": 191,
+        "line": 88
+      },
+      {
+        "ip": 194,
+        "line": 89
+      },
+      {
+        "ip": 203,
+        "line": 93
+      },
+      {
+        "ip": 212,
+        "line": 96
+      },
+      {
+        "ip": 219,
+        "line": 97
+      }
+    ],
+    "sourceTags": "43:45:sc;214:216:sc"
+  },
+  "compiler": {
+    "name": "cashc",
+    "version": "0.13.3",
+    "options": {
+      "enforceFunctionParameterTypes": true,
+      "enforceLocktimeGuard": true
+    }
+  },
+  "updatedAt": "2026-12-21T02:15:18.770Z"
+}

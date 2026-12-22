@@ -1,0 +1,7 @@
+{
+  "owner_pubkey": "033379b4ec491aecf62d25bb6f3e6db15d4a02af7d31d9c1b23abc9f9517224f59",
+  "beneficiary_hash160": "eaf98861ebaff15e219debaa69367d537ef43281",
+  "inactivity_period_blocks": 4320,
+  "release_amount_satoshis": 10000,
+  "recovery_hash160": "0000000000000000000000000000000000000000"
+}

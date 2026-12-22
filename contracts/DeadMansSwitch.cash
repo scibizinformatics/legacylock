@@ -1,62 +1,99 @@
-pragma cashscript ^0.11.0;
+pragma cashscript ^0.13.0;
 
-/*
- * Dead Man's Switch (UNAUDITED, NOT YET COMPILED OR TESTED ON CHIPNET)
- *
- * `period` is a BIP68 relative time-lock value passed straight to OP_CHECKSEQUENCEVERIFY
- * (via this.age; CashScript 0.11 replaced tx.age with this.age). The backend encodes it as (1 << 22) | ceil(seconds / 512), i.e. time-based,
- * max 65535 * 512 s (~388 days). The age counts from the confirmation of the contract UTXO,
- * so any transaction that spends the contract back to itself (checkIn / claim change)
- * resets the waiting period.
- *
- * Only ONE contract UTXO is supported: every function requires the contract input at index 0.
- */
+// Dead Man's Switch Contract
+// Adapted from Licho's Mecenas covenant pattern for BCH Chipnet.
+//
+// Constructor Parameters:
+//   - ownerPk: Owner's compressed public key (authorizes check-ins and optional recovery)
+//   - beneficiaryPkh: Designated beneficiary's 20-byte public key hash
+//   - inactivityPeriod: Required inactivity period in BCH block units
+//   - releaseAmount: Amount (in satoshis) released to beneficiary per claim
+//   - recoveryPkh: Optional 20-byte recovery public key hash (0x00..00 if unconfigured)
 contract DeadMansSwitch(
-    bytes20 ownerPkh,
+    pubkey ownerPk,
     bytes20 beneficiaryPkh,
-    bytes20 recoveryPkh,   // equals ownerPkh when the owner configures no separate recovery address
-    int period,
-    int amount,
-    int minerFee
+    int inactivityPeriod,
+    int releaseAmount,
+    bytes20 recoveryPkh
 ) {
-    // Owner proves liveness: the coin is re-created at the same address, which resets its age.
-    function checkIn(pubkey ownerPk, sig ownerSig) {
-        require(this.activeInputIndex == 0);
-        require(hash160(ownerPk) == ownerPkh);
+    // 1. Owner Check-In / Activity Confirmation
+    // Resets the relative timelock (this.age) by recreating the contract UTXO
+    // with its remaining balance preserved minus a bounded miner fee.
+    function checkIn(sig ownerSig) {
+        require(inactivityPeriod > 0);
+        require(releaseAmount >= 546);
         require(checkSig(ownerSig, ownerPk));
-        require(tx.outputs[0].lockingBytecode == tx.inputs[0].lockingBytecode);
-        require(tx.outputs[0].value >= tx.inputs[0].value - minerFee);
-    }
 
-    // Anyone may broadcast; the outputs are fully fixed by the covenant.
-    function claim() {
-        require(this.activeInputIndex == 0);
-        require(this.age >= period);
-        require(tx.inputs[0].value >= amount + minerFee + 546);
-        require(tx.outputs.length == 2);
-        require(tx.outputs[0].lockingBytecode == new LockingBytecodeP2PKH(beneficiaryPkh));
-        require(tx.outputs[0].value == amount);
-        require(tx.outputs[1].lockingBytecode == tx.inputs[0].lockingBytecode);
-        require(tx.outputs[1].value == tx.inputs[0].value - amount - minerFee);
-    }
-
-    // Final sweep when the balance is too small to pay `amount` and still return dust-safe change.
-    function claimAll() {
-        require(this.activeInputIndex == 0);
-        require(this.age >= period);
-        require(tx.inputs[0].value < amount + minerFee + 546);
+        require(tx.inputs.length == 1);
         require(tx.outputs.length == 1);
-        require(tx.outputs[0].lockingBytecode == new LockingBytecodeP2PKH(beneficiaryPkh));
-        require(tx.outputs[0].value >= tx.inputs[0].value - minerFee);
+
+        int fee = 1000;
+        int inputValue = tx.inputs[this.activeInputIndex].value;
+        require(inputValue >= fee + 546);
+
+        require(
+            tx.outputs[0].lockingBytecode ==
+                tx.inputs[this.activeInputIndex].lockingBytecode
+        );
+        require(tx.outputs[0].value >= inputValue - fee);
     }
 
-    // Owner-authorised withdrawal, forced to the recovery address (design option "b").
-    function recover(pubkey ownerPk, sig ownerSig) {
-        require(this.activeInputIndex == 0);
-        require(hash160(ownerPk) == ownerPkh);
+    // 2. Beneficiary Claim / Fund Release
+    // Enforces `this.age >= inactivityPeriod`, verifies the beneficiary's PKH and
+    // signature, releases `releaseAmount` to `beneficiaryPkh`, and returns any
+    // remaining balance >= dust to the same contract to reset the waiting period.
+    function claim(sig beneficiarySig, pubkey beneficiaryPk) {
+        require(inactivityPeriod > 0);
+        require(releaseAmount >= 546);
+        require(this.age >= inactivityPeriod);
+
+        require(hash160(beneficiaryPk) == beneficiaryPkh);
+        require(checkSig(beneficiarySig, beneficiaryPk));
+
+        require(tx.inputs.length == 1);
+
+        bytes25 beneficiaryLock = new LockingBytecodeP2PKH(beneficiaryPkh);
+        int fee = 1000;
+        int inputValue = tx.inputs[this.activeInputIndex].value;
+        require(inputValue >= fee + 546);
+
+        if (inputValue >= releaseAmount + fee + 546) {
+            require(tx.outputs.length == 2);
+            require(tx.outputs[0].lockingBytecode == beneficiaryLock);
+            require(tx.outputs[0].value == releaseAmount);
+
+            require(
+                tx.outputs[1].lockingBytecode ==
+                    tx.inputs[this.activeInputIndex].lockingBytecode
+            );
+            require(tx.outputs[1].value >= inputValue - releaseAmount - fee);
+        } else {
+            require(tx.outputs.length == 1);
+            require(tx.outputs[0].lockingBytecode == beneficiaryLock);
+
+            if (inputValue >= releaseAmount + fee) {
+                require(tx.outputs[0].value == releaseAmount);
+            } else {
+                require(tx.outputs[0].value == inputValue - fee);
+            }
+        }
+    }
+
+    // 3. Optional Owner Recovery
+    // Enabled only when a non-zero `recoveryPkh` is configured.
+    function recover(sig ownerSig) {
+        require(recoveryPkh != 0x0000000000000000000000000000000000000000);
         require(checkSig(ownerSig, ownerPk));
+
+        require(tx.inputs.length == 1);
         require(tx.outputs.length == 1);
-        require(tx.outputs[0].lockingBytecode == new LockingBytecodeP2PKH(recoveryPkh));
-        require(tx.outputs[0].value >= tx.inputs[0].value - minerFee);
+
+        int fee = 1000;
+        int inputValue = tx.inputs[this.activeInputIndex].value;
+        require(inputValue >= fee + 546);
+
+        bytes25 recoveryLock = new LockingBytecodeP2PKH(recoveryPkh);
+        require(tx.outputs[0].lockingBytecode == recoveryLock);
+        require(tx.outputs[0].value >= inputValue - fee);
     }
 }
