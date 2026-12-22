@@ -18,32 +18,26 @@ const benName = (id: string) => ben.items.find((b) => b.id === id)?.fullName ?? 
 
 const STEPS = ['Requested', 'Verifying', 'Approved', 'Released']
 const STATUS_INDEX: Record<string, number> = { pending: 0, verifying: 1, approved: 2, released: 3 }
-
 const stepIndex = (status: string) => STATUS_INDEX[status] ?? 0
 
-// how full each step bar is: done = 100, current = 50, later = 0
-function fill(status: string, i: number) {
-  const idx = stepIndex(status)
-  if (status === 'released') return 100
-  return i < idx ? 100 : i === idx ? 50 : 0
+const BADGES: Record<string, { text: string; cls: string }> = {
+  released: { text: 'Released', cls: 'bg-emerald-500/15 text-emerald-400' },
+  rejected: { text: 'Rejected', cls: 'bg-red-500/15 text-red-400' },
+  approved: { text: 'Approved', cls: 'bg-blue-500/15 text-blue-300' },
 }
+const badge = (status: string) =>
+  BADGES[status] ?? { text: 'Pending', cls: 'bg-amber-500/15 text-amber-400' }
 
-const badge = (status: string) => {
-  if (status === 'released') return { text: 'Released', cls: 'bg-emerald-500/15 text-emerald-400' }
-  if (status === 'rejected') return { text: 'Rejected', cls: 'bg-red-500/15 text-red-400' }
-  if (status === 'approved') return { text: 'Approved', cls: 'bg-blue-500/15 text-blue-300' }
-  return { text: 'Pending', cls: 'bg-amber-500/15 text-amber-400' }
-}
-
-// ---- summary cards ----
 const items = computed<any[]>(() => rel.items as any[])
-const pendingCount = computed(
-  () => items.value.filter((r) => r.status === 'pending' || r.status === 'verifying').length,
-)
-const approvedCount = computed(() => items.value.filter((r) => r.status === 'approved').length)
-const releasedCount = computed(() => items.value.filter((r) => r.status === 'released').length)
+const count = (...statuses: string[]) => items.value.filter((r) => statuses.includes(r.status)).length
 
-// ---- "I'm still here": check in right here instead of opening another page ----
+const summary = computed(() => [
+  { label: 'Pending requests', value: count('pending', 'verifying'), cls: 'text-amber-400' },
+  { label: 'Approved', value: count('approved'), cls: 'text-blue-300' },
+  { label: 'Released', value: count('released'), cls: 'text-emerald-400' },
+])
+
+// ---- "I'm still here": check in right here ----
 const stopping = ref(false)
 const stopError = ref('')
 const stopped = ref(false)
@@ -67,46 +61,36 @@ async function stillHere() {
 
 <template>
   <AsyncState :loading="rel.loading" :error="rel.error" @retry="rel.fetch()">
-    <div class="space-y-5">
+    <div class="mx-auto max-w-4xl space-y-4">
       <div>
         <h1 class="text-2xl font-extrabold">Releases</h1>
-        <p class="text-sm opacity-60">
-          Requests from beneficiaries to access your assets. Your assets stay locked while you check in.
-        </p>
+        <p class="text-sm opacity-60">Track requests from beneficiaries to access your assets.</p>
       </div>
 
-      <!-- Summary cards -->
-      <div v-if="items.length" class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div class="ll-card p-5">
-          <div class="text-sm opacity-60">Pending requests</div>
-          <div class="mt-1 text-3xl font-extrabold text-amber-400">{{ pendingCount }}</div>
-        </div>
-        <div class="ll-card p-5">
-          <div class="text-sm opacity-60">Approved</div>
-          <div class="mt-1 text-3xl font-extrabold text-blue-300">{{ approvedCount }}</div>
-        </div>
-        <div class="ll-card p-5">
-          <div class="text-sm opacity-60">Released</div>
-          <div class="mt-1 text-3xl font-extrabold text-emerald-400">{{ releasedCount }}</div>
+      <div class="grid grid-cols-3 gap-3">
+        <div v-for="s in summary" :key="s.label" class="ll-card p-4">
+          <div class="text-xs opacity-60">{{ s.label }}</div>
+          <div class="text-2xl font-extrabold" :class="s.cls">{{ s.value }}</div>
         </div>
       </div>
 
       <div v-if="stopped" class="rounded-xl border border-emerald-800 bg-emerald-950 px-4 py-3 text-sm" role="status">
         <span class="font-bold text-emerald-400">Check-in confirmed</span>
-        <span class="opacity-80"> Your assets stay locked.</span>
       </div>
-      <div v-if="stopError" class="text-sm text-red-400">{{ stopError }}</div>
+      <div v-if="stopError" class="text-sm text-red-400" role="alert">{{ stopError }}</div>
 
       <!-- Empty state -->
-      <div v-if="!items.length" class="ll-card p-6 text-center text-sm opacity-70">
-        No release requests. Your assets stay locked while you check in.
+      <div v-if="!items.length" class="ll-card space-y-2 p-8 text-center">
+        <q-icon name="key" size="36px" class="text-accent-violet" />
+        <div class="font-bold">No release requests</div>
+        <div class="text-sm opacity-60">Requests from your beneficiaries will appear here.</div>
       </div>
 
       <!-- Requests -->
       <div v-for="r in items" :key="r.id" class="ll-card space-y-4 p-5">
         <div class="flex items-center gap-3">
           <div class="min-w-0 flex-1">
-            <div class="truncate font-bold">Release request from {{ benName(r.beneficiaryId) }}</div>
+            <div class="truncate font-bold">{{ benName(r.beneficiaryId) }}</div>
             <div class="truncate text-sm opacity-60">
               {{ assetName(r.assetId) }} · Requested {{ fmt(r.createdAt) }}
             </div>
@@ -116,30 +100,30 @@ async function stillHere() {
           </span>
         </div>
 
-        <!-- Progress steps (not shown for rejected requests) -->
-        <div v-if="r.status !== 'rejected'" class="grid grid-cols-4 gap-2 text-center text-xs sm:text-sm">
-          <div v-for="(s, i) in STEPS" :key="s">
-            <div class="h-2 rounded bg-white/10">
-              <div
-                class="h-2 rounded bg-gradient-to-r from-blue-500 to-violet-500"
-                :style="{ width: fill(r.status, i) + '%' }"
-              />
-            </div>
-            <div class="mt-1.5" :class="fill(r.status, i) ? '' : 'opacity-60'">{{ s }}</div>
-          </div>
-        </div>
+        <!-- Connected step flow (hidden for rejected requests) -->
+        <ol v-if="r.status !== 'rejected'" class="flex items-center">
+          <li
+            v-for="(name, i) in STEPS" :key="name"
+            class="flex items-center" :class="i ? 'flex-1' : ''"
+          >
+            <span
+              v-if="i" class="mx-2 h-1 flex-1 rounded"
+              :class="i <= stepIndex(r.status) ? 'bg-violet-500' : 'bg-white/10'"
+            />
+            <span
+              class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold"
+              :class="i <= stepIndex(r.status) ? 'bg-violet-500 text-white' : 'bg-white/10'"
+            >{{ i < stepIndex(r.status) || r.status === 'released' ? '✓' : i + 1 }}</span>
+            <span class="gt-xs ml-2 text-sm" :class="i <= stepIndex(r.status) ? '' : 'opacity-60'">{{ name }}</span>
+          </li>
+        </ol>
 
         <div v-if="r.txHash" class="break-all text-xs opacity-60">Transaction: {{ r.txHash }}</div>
 
-        <div v-if="r.status !== 'released' && r.status !== 'rejected'" class="flex flex-wrap items-center gap-3">
-          <q-btn
-            no-caps outline
-            label="Cancel: I'm still here"
-            :loading="stopping"
-            @click="stillHere"
-          />
-          <span class="text-sm opacity-60">Checking in at any time stops a request.</span>
-        </div>
+        <q-btn
+          v-if="r.status !== 'released' && r.status !== 'rejected'"
+          no-caps outline label="I’m still here" :loading="stopping" @click="stillHere"
+        />
       </div>
     </div>
   </AsyncState>

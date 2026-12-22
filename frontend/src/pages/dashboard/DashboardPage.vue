@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useVaultStore, useBeneficiaryStore, useCheckinStore, useNotificationStore } from '@/stores'
 import { checkinApi } from '@/services/api'
 import StatCard from '@/components/dashboard/StatCard.vue'
-import CountdownTimer from '@/components/dashboard/CountdownTimer.vue'
 import AsyncState from '@/components/common/AsyncState.vue'
 
 const vault = useVaultStore()
@@ -18,6 +17,11 @@ onMounted(() =>
 const CHECKIN_DAYS = 30
 const DAY = 864e5
 
+// ticks every second so the ring stays live
+const now = ref(Date.now())
+const timer = setInterval(() => (now.value = Date.now()), 1000)
+onUnmounted(() => clearInterval(timer))
+
 const lastCheckIn = computed(() => (ci.items.length ? new Date(ci.items[0].at) : null))
 
 // TODO: derive from release conditions
@@ -26,13 +30,25 @@ const deadline = computed(() =>
 )
 
 const daysLeft = computed(() =>
-  deadline.value ? Math.max(0, Math.ceil((deadline.value.getTime() - Date.now()) / DAY)) : null,
+  deadline.value ? Math.max(0, Math.floor((deadline.value.getTime() - now.value) / DAY)) : null,
 )
 
 // how much of the check-in period has passed (0-100)
 const progress = computed(() => {
   if (daysLeft.value === null) return 0
   return Math.min(100, Math.max(0, Math.round(((CHECKIN_DAYS - daysLeft.value) / CHECKIN_DAYS) * 100)))
+})
+
+const pad = (n: number) => String(n).padStart(2, '0')
+const clock = computed(() => {
+  if (!deadline.value) return ''
+  const sec = Math.floor(Math.max(0, deadline.value.getTime() - now.value) / 1000)
+  return `${pad(Math.floor(sec / 3600) % 24)}h ${pad(Math.floor(sec / 60) % 60)}m ${pad(sec % 60)}s`
+})
+// the ring shows the time that is left
+const ring = computed(() => {
+  const left = deadline.value ? 100 - progress.value : 0
+  return { background: `conic-gradient(#8b5cf6 ${left}%, #27305a 0)` }
 })
 
 const status = computed(() => {
@@ -85,7 +101,7 @@ async function checkIn() {
     :error="vault.error || ben.error"
     @retry="vault.fetch(); ben.fetch()"
   >
-    <div class="space-y-6">
+    <div class="mx-auto max-w-5xl space-y-3">
       <!-- Header -->
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -110,35 +126,47 @@ async function checkIn() {
         <span class="opacity-80">Your next check-in is due in {{ daysLeft }} days.</span>
       </div>
 
-      <!-- Hero: check-in + setup -->
-      <div class="grid grid-cols-1 gap-4 lg:grid-cols-[1.5fr_1fr]">
-        <div class="ll-card space-y-4 p-5">
-          <div class="font-semibold">Next check-in deadline</div>
-          <CountdownTimer :deadline="deadline" />
-          <div class="h-2 rounded bg-white/10">
-            <div
-              class="h-2 rounded bg-gradient-to-r from-blue-500 to-violet-500"
-              :style="{ width: progress + '%' }"
-            />
+      <!-- Countdown ring + history timeline -->
+      <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <div class="ll-card flex flex-col items-center gap-3 p-4 text-center">
+          <div class="ring" :style="ring">
+            <div class="ring-inner">
+              <div class="text-4xl font-extrabold">{{ daysLeft ?? '–' }}</div>
+              <div class="text-xs opacity-60">days left</div>
+              <div class="text-sm">{{ clock }}</div>
+            </div>
           </div>
-          <div class="flex flex-wrap items-center gap-4">
-            <q-btn
-              no-caps
-              unelevated
-              :label="checkedInToday ? 'Checked in today' : 'Check in now'"
-              :loading="checkingIn"
-              :disable="checkedInToday"
-              :class="checkedInToday ? '' : 'bg-gradient-to-r from-blue-500 to-violet-500 text-white'"
-              @click="checkIn"
-            />
-            <span class="text-sm opacity-60">
-              Last check-in: {{ lastCheckIn ? fmt(lastCheckIn) : 'none yet' }} · Every {{ CHECKIN_DAYS }} days
-            </span>
-          </div>
+          <q-btn
+            no-caps unelevated rounded
+            :label="checkedInToday ? 'Checked in today' : 'Confirm I’m active'"
+            :loading="checkingIn"
+            :disable="checkedInToday"
+            class="bg-gradient-to-r from-blue-500 to-violet-500 px-6 text-white"
+            @click="checkIn"
+          />
+          <div class="text-sm opacity-60">Next deadline: {{ deadline ? fmt(deadline) : 'not set' }} · Every {{ CHECKIN_DAYS }} days</div>
           <div v-if="checkinError" class="text-sm text-red-400">{{ checkinError }}</div>
         </div>
 
-        <div class="ll-card p-5">
+        <div class="ll-card p-4">
+          <div class="mb-4 font-semibold">History</div>
+          <div v-for="c in recentCheckins" :key="c.at" class="timeline">
+            <div class="font-semibold">{{ fmt(c.at) }}</div>
+            <div class="text-sm opacity-60">Checked in successfully</div>
+          </div>
+          <div v-if="!recentCheckins.length" class="text-sm opacity-60">No check-ins yet.</div>
+        </div>
+      </div>
+
+      <!-- Stats -->
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <StatCard label="Digital assets" :value="vault.items.length" icon="inventory_2" />
+        <StatCard label="Beneficiaries" :value="ben.items.length" icon="group" />
+        <StatCard label="Active conditions" :value="1" icon="tune" />
+      </div>
+
+      <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <div class="ll-card p-4">
           <div class="mb-2 flex justify-between">
             <div class="font-semibold">Setup progress</div>
             <div class="text-sm opacity-60">{{ doneCount }} of {{ steps.length }}</div>
@@ -154,32 +182,7 @@ async function checkIn() {
             <span class="text-sm">{{ s.text }}</span>
           </div>
         </div>
-      </div>
-
-      <!-- Stats -->
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <StatCard label="Digital assets" :value="vault.items.length" icon="inventory_2" />
-        <StatCard label="Beneficiaries" :value="ben.items.length" icon="group" />
-        <StatCard label="Active conditions" :value="1" icon="tune" />
-      </div>
-
-      <!-- Activity + notifications -->
-      <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div class="ll-card p-5">
-          <div class="mb-2 font-semibold">Recent check-ins</div>
-          <div
-            v-for="c in recentCheckins"
-            :key="c.at"
-            class="flex items-center gap-3 border-b border-white/10 py-3 text-sm last:border-0"
-          >
-            <span class="h-2 w-2 rounded-full bg-blue-500" />
-            <span class="flex-1">Checked in successfully</span>
-            <span class="opacity-60">{{ fmt(c.at) }}</span>
-          </div>
-          <div v-if="!recentCheckins.length" class="text-sm opacity-60">No check-ins yet.</div>
-        </div>
-
-        <div class="ll-card p-5">
+        <div class="ll-card p-4">
           <div class="mb-2 font-semibold">Notifications</div>
           <div
             v-for="n in nt.items.slice(0, 5)"
@@ -194,3 +197,11 @@ async function checkIn() {
     </div>
   </AsyncState>
 </template>
+
+<style scoped>
+.ring { width: 180px; height: 180px; border-radius: 50%; display: grid; place-items: center; }
+.ring-inner { width: 156px; height: 156px; border-radius: 50%; background: #0e1535; display: flex; flex-direction: column; justify-content: center; }
+.timeline { position: relative; padding: 0 0 12px 28px; }
+.timeline::before { content: ''; position: absolute; left: 0; top: 5px; width: 12px; height: 12px; border-radius: 50%; background: #34d399; }
+.timeline:not(:last-child)::after { content: ''; position: absolute; left: 5px; top: 20px; bottom: 0; width: 2px; background: #222d58; }
+</style>
