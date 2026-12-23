@@ -15,6 +15,7 @@ const nav = [
   ['check-in', 'verified', 'Check-in'],
   ['conditions', 'tune', 'Release conditions'],
   ['releases', 'key', 'Releases'],
+  ['claims', 'redeem', 'Claims'],
   ['notifications', 'notifications', 'Notifications'],
   ['settings', 'settings', 'Settings']
 ]

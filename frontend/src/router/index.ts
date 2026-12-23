@@ -19,6 +19,7 @@ export const router = createRouter({ history: createWebHistory(), routes: [
     { path: 'dashboard', component: P('dashboard/DashboardPage') }, { path: 'vault', component: P('vault/VaultPage') },
     { path: 'beneficiaries', component: P('beneficiaries/BeneficiariesPage') }, { path: 'check-in', component: P('checkin/CheckInPage') },
     { path: 'conditions', component: P('releases/ConditionsPage') }, { path: 'releases', component: P('releases/ReleasesPage') },
+    { path: 'claims', component: P('claims/ClaimsPage') },
     { path: 'notifications', component: P('notifications/NotificationsPage') }, { path: 'settings', component: P('settings/SettingsPage') },
     { path: 'admin', component: P('admin/AdminPage'), meta: { admin: true } } ] },
   { path: '/:pathMatch(.*)*', redirect: '/' } ] })
